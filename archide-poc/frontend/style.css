@@ -55,19 +55,20 @@ body {
 
 .layout {
   display: grid;
-  grid-template-columns: 340px 1fr;
-  grid-template-rows: 1fr auto;      /* row 1 = panels + stage, row 2 = events drawer */
+  /* UX-1: the activity rail is a permanent first column; the sidebar opens next to it */
+  grid-template-columns: 44px 340px 1fr;
+  grid-template-rows: 1fr auto auto;   /* row 1 = rail/panels/stage, row 2 = drawer, row 3 = status bar */
   height: calc(100vh - 53px);
 }
 /* graph-first: panels are hidden by default and open on demand */
-.layout.sidebar-hidden { grid-template-columns: 1fr; }   /* single column: the stage keeps the full width */
+.layout.sidebar-hidden { grid-template-columns: 44px 1fr; }   /* the rail stays, the stage keeps the width */
 /* UI-2: element inspector as a right column (on demand) */
 .inspector {
   display: none; flex-direction: column; gap: 10px; padding: 12px;
   border-left: 1px solid var(--line); background: var(--panel); overflow: auto;
 }
-.layout.inspector-open { grid-template-columns: 340px 1fr 340px; }
-.layout.sidebar-hidden.inspector-open { grid-template-columns: 1fr 340px; }
+.layout.inspector-open { grid-template-columns: 44px 340px 1fr 340px; }
+.layout.sidebar-hidden.inspector-open { grid-template-columns: 44px 1fr 340px; }
 .layout.inspector-open .inspector { display: flex; }
 .side-tabs { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .side-tabs #insp-close { margin-left: auto; }
@@ -92,6 +93,36 @@ body {
 .insp-chips .chip .count { color: var(--muted); margin-left: 4px; }
 .layout.sidebar-hidden .sidebar { display: none; }
 .topbar-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+
+/* UX-1: the activity rail switches the left panels between workspace sections */
+.rail {
+  grid-column: 1; grid-row: 1;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 8px 0; border-right: 1px solid var(--line); background: var(--panel);
+}
+.rail button {
+  width: 32px; height: 32px; padding: 0; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  background: none; border: 1px solid transparent; border-radius: 8px;
+  color: var(--muted); font-size: 15px; cursor: pointer;
+}
+.rail button:hover { color: var(--text); background: var(--panel-2); }
+.rail button.active { color: var(--text); background: var(--panel-2); border-color: var(--accent); }
+/* focusing a section hides the other panels until the focus is cleared */
+.sidebar.focus-graph [data-section]:not([data-section="graph"]) { display: none; }
+.sidebar.focus-build [data-section]:not([data-section="build"]) { display: none; }
+
+/* UX-1: the status bar is a permanent last grid row (row 3), spanning every column */
+.statusbar {
+  grid-column: 1 / -1; grid-row: 3;
+  display: flex; align-items: center; gap: 14px;
+  height: 24px; padding: 0 12px; overflow: hidden;
+  border-top: 1px solid var(--line); background: var(--panel);
+  font: 11px ui-monospace, Menlo, monospace; color: var(--muted);
+}
+.statusbar .sb-valid { margin-left: auto; }
+.statusbar .sb-valid.ok { color: var(--accent); }
+.statusbar .sb-valid.err { color: var(--danger, #e5534b); }
 .modal {
   position: fixed; inset: 0; z-index: 60;
   background: rgba(0, 0, 0, 0.55);
@@ -139,6 +170,17 @@ body {
 .drawer-body { overflow: auto; padding: 10px 12px 14px; flex: 1; min-height: 0; display: flex; }
 .bottom-pane { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
 .bottom-pane.hidden { display: none; }
+/* UX-2: the Problems tab lists the formal-check findings under the summary */
+.prob-list { display: flex; flex-direction: column; gap: 4px; overflow: auto; min-height: 0; }
+.prob-item { font: 12px ui-monospace, Menlo, monospace; padding: 2px 6px; border-radius: 5px; }
+.prob-item.err { color: var(--danger, #e5534b); }
+.prob-item.ok { color: var(--accent); }
+.prob-item.warn { color: var(--warn, #d29922); }
+/* UX-2: the Trace tab shows dialogue, feedback and the gateway audit side by side */
+.trace-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; flex: 1; min-height: 0; }
+.trace-col { display: flex; flex-direction: column; min-height: 0; }
+.trace-col h3 { margin: 0 0 4px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.trace-col .log { overflow: auto; white-space: pre-wrap; }
 #bpane-agent .comm { border: 0; padding: 0; flex: 1; min-height: 220px; }
 #bpane-agent .comm-resize { display: none; }
 #bpane-projects .row { flex-wrap: wrap; }
@@ -301,6 +343,18 @@ aside.sidebar { position: relative; }
 }
 .ctab:hover { color: var(--text); background: var(--panel-2); }
 .ctab.active { color: var(--text); background: var(--panel-2); border-color: var(--accent); font-weight: 600; }
+.mode-tabs {
+  display: flex; align-items: center; gap: 4px; padding: 3px 12px;
+  border-bottom: 1px solid var(--line); background: var(--panel-2); flex-wrap: wrap;
+}
+.mode-tabs.hidden { display: none; }
+.mtab {
+  width: auto;                 /* the global button rule would stack the buttons */
+  background: none; border: 1px solid transparent; color: var(--muted);
+  padding: 2px 9px; border-radius: 999px; cursor: pointer; font-size: 11px;
+}
+.mtab:hover { color: var(--text); background: var(--panel); }
+.mtab.active { color: var(--text); background: var(--panel); border-color: var(--accent); font-weight: 600; }
 .layout-controls { display: inline-flex; align-items: center; gap: 6px; }
 
 .canvas-wrap {
@@ -312,6 +366,18 @@ aside.sidebar { position: relative; }
     radial-gradient(circle at 1px 1px, #20262f 1px, transparent 0) 0 0 / 22px 22px;
 }
 #canvas { width: 100%; height: 100%; cursor: grab; }
+/* UX-3: the second (split) pane shows another aspect next to the main canvas */
+.pane-b { border-left: 1px solid var(--line); }
+.pane-b.hidden { display: none; }
+#canvas-b { width: 100%; height: 100%; }
+.pane-b-bar {
+  position: absolute; top: 8px; right: 8px; z-index: 6;
+  display: flex; gap: 4px; align-items: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 3px;
+}
+.pane-b-bar select { width: auto; }
+#pane-b-empty { display: none; }
+#split-toggle.active { color: var(--text); background: var(--panel-2); border-color: var(--accent); }
 #canvas.dragging { cursor: grabbing; }
 
 .empty {
@@ -615,44 +681,19 @@ button.mini.active { border-color: var(--accent); background: #1f2a37; color: #f
 .node-actions input { width: 110px; }
 button.danger.mini { background: #b62324; border-color: #b62324; color: #fff; }
 
-.windows { position: absolute; inset: 0; pointer-events: none; z-index: 20; }
-.awin {
-  position: absolute;
-  width: 260px;
-  background: var(--panel);
-  border: 1px solid var(--accent);
-  border-radius: 8px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
-  pointer-events: auto;
-  font-size: 12px;
-}
-.awin-head { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); cursor: move; font-weight: 600; }
-.awin-head button { width: auto; padding: 0 6px; background: transparent; border: 0; color: var(--muted); }
-.awin-body { max-height: 160px; overflow: auto; padding: 6px 10px; }
-.awin-row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: 1px solid var(--line); }
-.awin-row .muted, .awin-body .muted { color: var(--muted); }
-.awin-add { display: flex; gap: 4px; padding: 6px 10px; border-top: 1px solid var(--line); }
-.awin-add input { flex: 1; }
-.awin-add select { width: auto; }
-.awin-add button { width: auto; padding: 0 8px; }
-
-.awin.wide { width: 480px; }
-.awin-tabs { display: flex; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
-.awin-tabs .tab { width: auto; padding: 2px 8px; background: transparent; border: 1px solid var(--line); color: var(--muted); font-size: 11px; border-radius: 6px; }
-.awin-tabs .tab.active { color: var(--text); background: var(--panel-2); }
-.awin-pre { max-height: 280px; overflow: auto; margin: 0; padding: 8px 10px; font: 11px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; color: var(--text); }
-.awin-row .ok { color: var(--ok); }
-.awin-row .warn { color: var(--muted); }
-
-.awin-body svg.awin-svg { display: block; }
-.awin.min .awin-body, .awin.min .awin-add { display: none; }
-.awin-body { resize: both; overflow: auto; }
 input.mini.search { width: 130px; }
 #arch-out { min-height: 90px; max-height: 260px; }
 #arch-panel .row { flex-wrap: wrap; }
 #arch-panel .row button { flex: 1 1 30%; min-width: 92px; }
-.awin-filters { display: flex; gap: 6px; margin-bottom: 6px; }
-.awin-svg .node-name { font-size: 12px; font-weight: 600; }
-.awin-svg .node-type { fill: var(--muted); font-size: 10px; }
-.awin-svg .node-detail { fill: var(--muted); font-size: 10px; }
-.awin-svg .edge-label { fill: var(--muted); font-size: 9px; }
+.notation-svg .node-name, #canvas .node-name, #canvas-b .node-name { font-size: 12px; font-weight: 600; }
+.notation-svg .node-type, #canvas .node-type, #canvas-b .node-type { fill: var(--muted); font-size: 10px; }
+.notation-svg .node-detail, #canvas .node-detail, #canvas-b .node-detail { fill: var(--muted); font-size: 10px; }
+.notation-svg .edge-label, #canvas .edge-label, #canvas-b .edge-label { fill: var(--muted); font-size: 9px; }
+/* UX-3: sequence participant filters sit above the canvas notation */
+.seq-filters {
+  position: absolute; top: 8px; left: 8px; z-index: 6;
+  display: flex; gap: 6px; align-items: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 3px;
+}
+.seq-filters.hidden { display: none; }
+.seq-filters select { width: auto; }

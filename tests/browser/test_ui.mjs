@@ -146,6 +146,47 @@ async function clickNode(page, text) {
   await sleep(200);
 }
 
+// UX-3: aspect views live on the canvas now — open one through its view sub-tab
+// and pick the notation with the inline view-type switcher.
+async function openAspectCanvas(page, aspect, mode) {
+  await page.evaluate((a) => {
+    const b = document.querySelector(`#canvas-tabs .ctab[data-view="${a}"]`);
+    if (b) b.click();
+  }, aspect);
+  await sleep(300);
+  if (mode) {
+    await page.evaluate((m) => {
+      const b = document.querySelector(`#mode-tabs button[data-mode="${m}"]`);
+      if (b) b.click();
+    }, mode);
+    await sleep(500);
+  }
+}
+
+async function clickViewTab(page, view) {
+  await page.evaluate((v) => {
+    const b = document.querySelector(`#canvas-tabs .ctab[data-view="${v}"]`);
+    if (b) b.click();
+  }, view);
+  await sleep(300);
+}
+
+function canvasCounts(page, selectors) {
+  return page.evaluate((sels) => {
+    const svg = document.getElementById('canvas');
+    const out = {};
+    sels.forEach((sel) => { out[sel] = svg ? svg.querySelectorAll(sel).length : 0; });
+    return out;
+  }, selectors);
+}
+
+function activeCanvasMode(page) {
+  return page.evaluate(() => {
+    const b = document.querySelector('#mode-tabs button.active');
+    return b ? b.dataset.mode : '';
+  });
+}
+
 async function runDemo(browser) {
   const page = await browser.newPage();
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
@@ -521,15 +562,23 @@ async function runGenerate(browser) {
   await page.$eval('#gen_model', (el) => { el.value = 'genuitest'; });
   await page.click('#gen-run');
   await sleep(400);
-  const artWin = await page.$('#awin-artifacts');
-  const artTxt = artWin ? await page.$eval('#awin-artifacts', (el) => el.textContent) : '';
-  check('Ф5.1 artifacts shown in a window', !!artWin && /openapi/i.test(artTxt) && /ddl/i.test(artTxt), artTxt.slice(0, 160));
+  const artTxt = await page.evaluate(() => {
+    const m = document.getElementById('report-modal');
+    const b = document.getElementById('report-body');
+    return (m && !m.classList.contains('hidden') && b) ? b.textContent : '';
+  });
+  check('Ф5.1 artifacts shown in the Report', /openapi/i.test(artTxt) && /ddl/i.test(artTxt), artTxt.slice(0, 160));
 
+  await page.evaluate(() => { const c = document.getElementById('report-close'); if (c) c.click(); });
+  await sleep(200);
   await page.click('#gen-coverage');
   await sleep(400);
-  const covWin = await page.$('#awin-coverage');
-  const covTxt = covWin ? await page.$eval('#awin-coverage', (el) => el.textContent) : '';
-  check('Ф5.4 coverage shown in a window', !!covWin && /coverage/i.test(covTxt), covTxt.slice(0, 120));
+  const covTxt = await page.evaluate(() => {
+    const m = document.getElementById('report-modal');
+    const b = document.getElementById('report-body');
+    return (m && !m.classList.contains('hidden') && b) ? b.textContent : '';
+  });
+  check('Ф5.4 coverage shown in the Report', /coverage/i.test(covTxt), covTxt.slice(0, 120));
 
   await page.close();
 }
@@ -577,12 +626,14 @@ async function runVisualEdit(browser) {
   const stored2 = await (await fetch(`${BASE}/api/models/ve`)).json();
   check('visual edit: node deleted directly on canvas', !stored2.nodes.some((n) => n.name === 'NewSvc'), 'still stored');
 
-  await page.select('#win_aspect', 'interface');
-  await page.click('#win-open');
-  await page.select('#win_aspect', 'data');
-  await page.click('#win-open');
-  await sleep(300);
-  check('specialized aspect windows open simultaneously', (await page.$$eval('#windows .awin', (els) => els.length)) >= 2);
+  await page.evaluate(() => { const t = document.getElementById('split-toggle'); if (t) t.click(); });
+  await sleep(400);
+  const split = await page.evaluate(() => {
+    const w = document.getElementById('pane-b-wrap');
+    const svg = document.getElementById('canvas-b');
+    return { visible: !!w && !w.classList.contains('hidden'), boxes: svg ? svg.querySelectorAll('rect').length : 0 };
+  });
+  check('several aspects are shown at once (split pane)', split.visible && split.boxes >= 1, JSON.stringify(split));
 
   await page.close();
 }
@@ -664,64 +715,56 @@ async function runAspectViews(browser) {
   await loadModel(page, 'av');
   await sleep(500);
 
-  const openAspect = async (aspect, mode) => {
-    await page.$eval('#win_aspect', (el, a) => { el.value = a; }, aspect);
-    await page.click('#win-open');
-    await sleep(300);
-    if (mode) { await page.select(`#awin-${aspect} .awin-mode`, mode); await sleep(250); }
-  };
-  const probe = (aspect) => page.evaluate((a) => {
-    const win = document.getElementById('awin-' + a);
-    const svg = win && win.querySelector('.awin-body svg');
+  const probe = () => page.evaluate(() => {
+    const svg = document.getElementById('canvas');
     const q = (sel) => (svg ? svg.querySelectorAll(sel).length : 0);
     return { hasSvg: !!svg, text: svg ? svg.textContent : '', state: q('.state-node'),
       event: q('.event-node'), gateway: q('.gateway-node'), task: q('.task-node'),
       store: q('.store-node'), attr: q('.attr-row'), detail: q('.node-detail') };
-  }, aspect);
+  });
 
-  await openAspect('interface');
-  let p = await probe('interface');
+  await openAspectCanvas(page, 'interface', 'api');
+  let p = await probe();
   check('Ф2.8 interface view lists operations', p.hasSvg && p.text.includes('\u0192 run'), JSON.stringify(p).slice(0, 120));
 
-  await openAspect('data');
-  p = await probe('data');
+  await openAspectCanvas(page, 'data', 'er');
+  p = await probe();
   check('Ф2.8 data view shows attribute rows and a store cylinder', p.attr > 0 && p.store > 0,
     JSON.stringify(p).slice(0, 120));
 
-  await openAspect('behavior');
-  p = await probe('behavior');
+  await openAspectCanvas(page, 'behavior', 'state');
+  p = await probe();
   check('Ф2.8 behavior view draws states and events', p.state > 0 && p.event > 0, JSON.stringify(p).slice(0, 120));
 
-  await openAspect('process');
-  p = await probe('process');
+  await openAspectCanvas(page, 'process', 'bpmn');
+  p = await probe();
   check('Ф2.8 process view draws tasks and a gateway', p.task > 0 && p.gateway > 0, JSON.stringify(p).slice(0, 120));
 
-  await openAspect('deployment');
-  p = await probe('deployment');
+  await openAspectCanvas(page, 'deployment', 'tree');
   const deployLayers = await page.evaluate(() => {
-    const svg = document.querySelector('#awin-deployment .awin-body svg');
+    const svg = document.getElementById('canvas');
     return { boundaries: svg ? svg.querySelectorAll('.deploy-boundary').length : 0,
              text: svg ? svg.textContent : '' };
   });
   check('Ф2.8 deployment view renders layered boundaries',
-    p.hasSvg && deployLayers.boundaries >= 1 && deployLayers.text.includes('Runtime'),
+    deployLayers.boundaries >= 1 && deployLayers.text.includes('Runtime'),
     JSON.stringify(deployLayers).slice(0, 140));
 
-  await openAspect('quality');
-  p = await probe('quality');
+  await openAspectCanvas(page, 'quality', 'table');
+  p = await probe();
   check('Ф2.8 quality view renders a table', p.hasSvg && p.text.includes('anchor'), JSON.stringify(p.text.slice(0, 60)));
 
-  await openAspect('structure');
-  p = await probe('structure');
-  check('Ф2.8 structure view shows in-box child detail', p.detail > 0, JSON.stringify(p).slice(0, 120));
+  await clickViewTab(page, 'c4');
+  const c4boxes = await page.evaluate(() => ({ boxes: document.querySelectorAll('#canvas rect.node-box').length }));
+  check('Ф2.8 structure view shows the C4 canvas', c4boxes.boxes >= 1, JSON.stringify(c4boxes));
 
-  await openAspect('behavior', 'graph');
-  p = await probe('behavior');
+  await openAspectCanvas(page, 'behavior', 'graph');
+  p = await probe();
   check('Ф2.8 view-type selector switches the notation',
-    p.state === 0 && p.text.includes('StateMachine ('), JSON.stringify(p.text.slice(0, 60)));
+    p.state === 0 && /Flow/.test(p.text), JSON.stringify(p.text.slice(0, 60)));
 
   // navigation: zoom buttons, home and level-up must work after re-renders
-  await page.evaluate(() => { document.querySelectorAll('#windows .awin').forEach((w) => w.remove()); });
+  await clickViewTab(page, 'c4');
   const scale = () => page.evaluate(() => {
     const t = document.querySelector('#canvas > g:last-of-type').getAttribute('transform');
     const m = /scale\(([\d.]+)\)/.exec(t);
@@ -826,32 +869,60 @@ async function runSequenceView(browser) {
   await openSidebar(page);
   await loadModel(page, 'sq');
   await sleep(400);
-  await page.$eval('#win_aspect', (el) => { el.value = 'interface'; });
-  await page.click('#win-open');
-  await sleep(300);
-  await page.select('#awin-interface .awin-mode', 'sequence');
-  await sleep(350);
-
+  await openAspectCanvas(page, 'interface', 'sequence');
   const info = await page.evaluate(() => {
-    const win = document.getElementById('awin-interface');
-    const svg = win.querySelector('.awin-body svg');
+    const svg = document.getElementById('canvas');
     return {
       lifelines: svg ? svg.querySelectorAll('.seq-lifeline').length : 0,
       msgs: svg ? svg.querySelectorAll('.seq-msg').length : 0,
       text: svg ? svg.textContent : '',
-      from: !!win.querySelector('.awin-seq-from'),
-      to: !!win.querySelector('.awin-seq-to'),
+      from: !!document.getElementById('seq-from'),
+      to: !!document.getElementById('seq-to'),
     };
   });
   check('Ф2.10 sequence view draws lifelines and messages',
     info.lifelines >= 2 && info.msgs >= 1 && info.text.includes('1.') && info.from && info.to,
     JSON.stringify(info).slice(0, 200));
 
-  await page.select('#awin-interface .awin-seq-to', 'component://sq/b');
+  await page.select('#seq-to', 'component://sq/b');
   await sleep(300);
-  const filtered = await page.$$eval('#awin-interface .seq-msg', (els) => els.length);
+  const filtered = await page.$$eval('#canvas .seq-msg', (els) => els.length);
   check('Ф2.10 sequence participant filter narrows the messages',
     filtered >= 1 && filtered <= info.msgs, `${info.msgs} -> ${filtered}`);
+
+  // Инлайн-переключатель вида в канвасе: специализированную нотацию (в т.ч.
+  // sequence) можно выбрать прямо из подзакладки аспекта, не открывая окно.
+  await page.click('#canvas-tabs .ctab[data-view="interface"]');
+  await sleep(700);
+  const modeRow = await page.evaluate(() => {
+    const bar = document.getElementById('mode-tabs');
+    return {
+      shown: !!bar && getComputedStyle(bar).display !== 'none',
+      modes: bar ? [...bar.querySelectorAll('button')].map((b) => b.dataset.mode) : [],
+    };
+  });
+  check('Ф2.10 в подзакладке аспекта есть переключатель вида с sequence',
+    modeRow.shown && modeRow.modes.includes('sequence'), JSON.stringify(modeRow));
+  await page.evaluate(() => { const b = document.querySelector('#mode-tabs button[data-mode="sequence"]'); if (b) b.click(); });
+  await sleep(700);
+  const inCanvas = await page.evaluate(() => ({
+    lifelines: document.querySelectorAll('#canvas .seq-lifeline').length,
+    msgs: document.querySelectorAll('#canvas .seq-msg').length,
+    boxes: document.querySelectorAll('#canvas rect.node-box').length,
+    viewBox: document.getElementById('canvas').getAttribute('viewBox') || '',
+  }));
+  check('Ф2.10 sequence рисуется прямо в канвасе (лифлайны и сообщения)',
+    inCanvas.lifelines >= 2 && inCanvas.msgs >= 1 && inCanvas.boxes === 0 && !!inCanvas.viewBox,
+    JSON.stringify(inCanvas));
+  await page.evaluate(() => { const b = document.querySelector('#mode-tabs button[data-mode="graph"]'); if (b) b.click(); });
+  await sleep(500);
+  const backGraph = await page.evaluate(() => ({
+    boxes: document.querySelectorAll('#canvas rect.node-box').length,
+    seq: document.querySelectorAll('#canvas .seq-msg').length,
+    viewBox: document.getElementById('canvas').getAttribute('viewBox'),
+  }));
+  check('Ф2.10 возврат к виду графа в канвасе снимает нотацию',
+    backGraph.boxes >= 1 && backGraph.seq === 0 && backGraph.viewBox === null, JSON.stringify(backGraph));
   await page.close();
 }
 
@@ -903,21 +974,8 @@ async function runNotations(browser) {
   await loadModel(page, 'nt');
   await sleep(400);
 
-  const open = async (aspect, mode) => {
-    await page.$eval('#win_aspect', (el, a) => { el.value = a; }, aspect);
-    await page.click('#win-open');
-    await sleep(300);
-    if (mode) { await page.select(`#awin-${aspect} .awin-mode`, mode); await sleep(300); }
-  };
-  const counts = (aspect, selectors) => page.evaluate((a, sels) => {
-    const svg = document.querySelector(`#awin-${a} .awin-body svg`);
-    const out = {};
-    sels.forEach((sel) => { out[sel] = svg ? svg.querySelectorAll(sel).length : 0; });
-    return out;
-  }, aspect, selectors);
-
-  await open('behavior');
-  let c = await counts('behavior', ['.state-arrow', '.state-node', '.initial-marker']);
+  await openAspectCanvas(page, 'behavior', 'state');
+  let c = await canvasCounts(page, ['.state-arrow', '.state-node', '.initial-marker']);
   check('Ф2.11 state machine draws transitions as arrows',
     c['.state-arrow'] >= 2 && c['.state-node'] >= 3 && c['.initial-marker'] >= 1, JSON.stringify(c));
 
@@ -925,34 +983,34 @@ async function runNotations(browser) {
   check('Ф2.14 an explicit from/to transition is drawn',
     c['.state-arrow'] >= 3, JSON.stringify(c));
 
-  await open('process');
-  c = await counts('process', ['.bpmn-flow', '.bpmn-flow.implied', '.task-node']);
+  await openAspectCanvas(page, 'process', 'bpmn');
+  c = await canvasCounts(page, ['.bpmn-flow', '.bpmn-flow.implied', '.task-node']);
   check('Ф2.11 process flows follow the declared flows_to edges',
     c['.bpmn-flow'] >= 1 && c['.bpmn-flow.implied'] === 0 && c['.task-node'] >= 2, JSON.stringify(c));
 
   // Ф2.14 - a Participant becomes a lane
-  c = await counts('process', ['.bpmn-lane']);
+  c = await canvasCounts(page, ['.bpmn-lane']);
   check('Ф2.14 participants are drawn as BPMN lanes', c['.bpmn-lane'] >= 1, JSON.stringify(c));
 
-  await open('deployment');
-  c = await counts('deployment', ['.deploy-boundary', '.deploy-link']);
+  await openAspectCanvas(page, 'deployment', 'tree');
+  c = await canvasCounts(page, ['.deploy-boundary', '.deploy-link']);
   check('Ф2.11 deployment renders layered boundaries with containment',
     c['.deploy-boundary'] >= 3 && c['.deploy-link'] >= 1, JSON.stringify(c));
 
-  await open('data');
-  c = await counts('data', ['.er-diamond']);
+  await openAspectCanvas(page, 'data', 'er');
+  c = await canvasCounts(page, ['.er-diamond']);
   check('Ф2.11 data relationships are drawn as ER diamonds', c['.er-diamond'] >= 1, JSON.stringify(c));
 
   const erText = await page.evaluate(() => {
-    const svg = document.querySelector('#awin-data .awin-body svg');
+    const svg = document.getElementById('canvas');
     return svg ? svg.textContent : '';
   });
   check('Ф2.14 relationship cardinality is shown when the model carries it',
     erText.includes('1..N'), erText.slice(0, 120));
 
-  await open('structure');
-  c = await counts('structure', ['.c4-boundary']);
-  check('Ф2.11 structure draws container boundaries (C4)', c['.c4-boundary'] >= 1, JSON.stringify(c));
+  await clickViewTab(page, 'c4');
+  c = await canvasCounts(page, ['rect.node-box']);
+  check('Ф2.11 structure draws the C4 canvas', c['rect.node-box'] >= 1, JSON.stringify(c));
 
   await page.close();
 }
@@ -988,40 +1046,33 @@ async function runWindowsNav(browser) {
   await loadModel(page, 'wn');
   await sleep(400);
 
-  // view type is remembered per aspect (survives closing the window)
-  await page.$eval('#win_aspect', (el) => { el.value = 'interface'; });
-  await page.click('#win-open');
-  await sleep(300);
-  await page.select('#awin-interface .awin-mode', 'sequence');
-  await sleep(250);
-  await page.click('#awin-interface .awin-close');
-  await sleep(200);
-  await page.$eval('#win_aspect', (el) => { el.value = 'interface'; });
-  await page.click('#win-open');
-  await sleep(300);
-  const mode = await page.$eval('#awin-interface .awin-mode', (el) => el.value);
-  check('Ф2.12 the view type is remembered per aspect', mode === 'sequence', mode);
+  // the view type is remembered per aspect (survives leaving the view)
+  await openAspectCanvas(page, 'interface', 'sequence');
+  await clickViewTab(page, 'c4');
+  await clickViewTab(page, 'interface');
+  await sleep(400);
+  const remembered = await activeCanvasMode(page);
+  check('Ф2.12 the view type is remembered per aspect', remembered === 'sequence', remembered);
 
-  // hotkeys cycle the view type
-  await page.mouse.move(10, 10);
+  // hotkeys cycle the view type of the active aspect view
+  await page.mouse.move(400, 300);
   await page.keyboard.press('.');
-  await sleep(250);
-  const afterDot = await page.$eval('#awin-interface .awin-mode', (el) => el.value);
+  await sleep(300);
+  const afterDot = await activeCanvasMode(page);
   await page.keyboard.press(',');
-  await sleep(250);
-  const afterComma = await page.$eval('#awin-interface .awin-mode', (el) => el.value);
+  await sleep(300);
+  const afterComma = await activeCanvasMode(page);
   check('Ф2.12 hotkeys switch the view type', afterDot !== 'sequence' && afterComma === 'sequence',
     `${afterDot} -> ${afterComma}`);
 
-  // minimize
-  await page.click('#awin-interface .awin-min');
-  await sleep(200);
-  const minimized = await page.evaluate(() => {
-    const win = document.getElementById('awin-interface');
-    const body = win.querySelector('.awin-body');
-    return { min: win.classList.contains('min'), hidden: getComputedStyle(body).display === 'none' };
-  });
-  check('Ф2.12 a window can be minimized', minimized.min && minimized.hidden, JSON.stringify(minimized));
+  // the second (split) pane can be opened and closed
+  await page.evaluate(() => { const t = document.getElementById('split-toggle'); if (t) t.click(); });
+  await sleep(300);
+  const splitOn = await page.evaluate(() => !document.getElementById('pane-b-wrap').classList.contains('hidden'));
+  await page.evaluate(() => { const c = document.getElementById('split-close'); if (c) c.click(); });
+  await sleep(300);
+  const splitOff = await page.evaluate(() => document.getElementById('pane-b-wrap').classList.contains('hidden'));
+  check('Ф2.12 the second pane opens and closes', splitOn && splitOff, `on=${splitOn} off=${splitOff}`);
 
   // export every aspect view as one SVG
   await page.click('#export-all');
@@ -1033,6 +1084,7 @@ async function runWindowsNav(browser) {
     `files=${files.length} views=${exports}`);
 
   // level jump: the whole L3 (Component) level
+  await clickViewTab(page, 'c4');
   await page.select('#level-jump', '2');
   await sleep(400);
   const level = await page.evaluate(() => {
@@ -2418,6 +2470,30 @@ async function runC4Notation(browser) {
     emptyView.boxes === 0 && emptyView.shown && /process/.test(emptyView.hint),
     JSON.stringify(emptyView).slice(0, 160));
 
+  // аспектная подзакладка показывает ВЕСЬ аспект, а не срез по уровням C4:
+  // уровневый фильтр рассчитан на иерархию и на аспектном наборе оставлял
+  // один-два элемента (процессы и данные «не находились»)
+  await clickChip(page, 'structure');
+  await sleep(300);
+  await dblClickNode(page, 'API');
+  await sleep(500);
+  await page.$eval('#lvl-up', (el) => { el.value = '0'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.$eval('#lvl-down', (el) => { el.value = '0'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await sleep(500);
+  await clickChip(page, 'data');
+  await sleep(900);
+  const aspectAll = await page.evaluate(() => ({
+    boxes: document.querySelectorAll('#canvas rect.node-box').length,
+    kinds: [...new Set([...document.querySelectorAll('#canvas g[data-node-id]')].map((g) => g.getAttribute('data-c4')))],
+    empty: (document.getElementById('empty') || {}).style.display === 'flex',
+  }));
+  check('C4(5) аспектная подзакладка показывает весь аспект, а не срез по уровням',
+    aspectAll.boxes >= 1 && aspectAll.kinds.includes('database') && aspectAll.empty === false,
+    JSON.stringify(aspectAll));
+  await page.$eval('#lvl-up', (el) => { el.value = '1'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.$eval('#lvl-down', (el) => { el.value = '4'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await sleep(300);
+
   // описание аспекта: у архитектора есть текст к диаграмме
   const note = await page.evaluate(() => {
     const box = document.getElementById('aspect-note');
@@ -2943,7 +3019,6 @@ async function runValidationPanel(browser) {
     `edges=${(saved.edges || []).length} summary=${applied.slice(0, 80)} history=${appliedHistory.slice(0, 80)}`);
 
   // the inspector offers the same surface for the current model
-  await page.evaluate(() => document.querySelectorAll('#windows .awin').forEach((w) => w.remove()));
   const point = await page.evaluate(() => {
     const groups = [...document.querySelectorAll('#canvas > g > g')].filter((g) => g.querySelector('rect.node-box'));
     const node = groups.find((g) => {
@@ -3040,6 +3115,399 @@ async function runExportImport(browser) {
       && !(eiAfter.nodes || []).some((n) => n.id === 'component://ei/extra'),
     JSON.stringify((eiAfter.nodes || []).map((n) => n.id)).slice(0, 140));
 
+  await page.close();
+}
+
+async function runShell(browser) {
+  // UX-1 (docs/UI_REDESIGN_V2.md): the IDE shell — an activity rail that focuses
+  // the existing sidebar sections, and a status bar with the model state.
+  // Additive: the graph-first layout, the panels and their ids stay as they are.
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/?demo=1`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+
+  // the status bar must mirror the demo model, so take the expected counts from it
+  const demo = await (await fetch(`${BASE}/demo.json`)).json();
+  const expNodes = ((demo.graph || {}).nodes || []).length;
+  const expEdges = ((demo.graph || {}).edges || []).length;
+
+  const rail = await page.evaluate(() => {
+    const el = document.getElementById('rail');
+    return {
+      has: !!el,
+      visible: !!el && getComputedStyle(el).display !== 'none',
+      items: el ? [...el.querySelectorAll('[data-rail]')].map((b) => b.dataset.rail) : [],
+    };
+  });
+  check('UX-1 the activity rail has the workspace sections',
+    rail.has && rail.visible && ['graph', 'build', 'report', 'setup', 'agent'].every((x) => rail.items.includes(x)),
+    JSON.stringify(rail));
+
+  const bar = await page.evaluate(() => {
+    const el = document.getElementById('statusbar');
+    return { has: !!el, visible: !!el && getComputedStyle(el).display !== 'none' };
+  });
+  check('UX-1 a status bar is shown', bar.has && bar.visible, JSON.stringify(bar));
+
+  // the rail opens the sidebar focused on the model/view section
+  await page.click('#rail [data-rail="graph"]');
+  await sleep(300);
+  const focusGraph = await page.evaluate(() => {
+    const sb = document.querySelector('aside.sidebar');
+    const vis = (s) => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== 'none'; };
+    return {
+      hidden: document.querySelector('main.layout').classList.contains('sidebar-hidden'),
+      focus: sb ? sb.className : '',
+      graphPanel: vis('aside.sidebar [data-section="graph"]'),
+      buildPanel: vis('aside.sidebar [data-section="build"]'),
+    };
+  });
+  check('UX-1 the rail opens the sidebar focused on the model/view section',
+    !focusGraph.hidden && /focus-graph/.test(focusGraph.focus) && focusGraph.graphPanel && !focusGraph.buildPanel,
+    JSON.stringify(focusGraph));
+
+  // switching to the build/acceptance section
+  await page.click('#rail [data-rail="build"]');
+  await sleep(300);
+  const focusBuild = await page.evaluate(() => {
+    const sb = document.querySelector('aside.sidebar');
+    const vis = (s) => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== 'none'; };
+    return { focus: sb ? sb.className : '', graphPanel: vis('aside.sidebar [data-section="graph"]'),
+             buildPanel: vis('aside.sidebar [data-section="build"]') };
+  });
+  check('UX-1 the rail switches to the build/acceptance section',
+    /focus-build/.test(focusBuild.focus) && focusBuild.buildPanel && !focusBuild.graphPanel, JSON.stringify(focusBuild));
+
+  // clicking the active section again shows every panel (no destructive filtering)
+  await page.click('#rail [data-rail="build"]');
+  await sleep(300);
+  const allPanels = await page.evaluate(() => {
+    const vis = (s) => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== 'none'; };
+    return { focus: document.querySelector('aside.sidebar').className,
+             graphPanel: vis('aside.sidebar [data-section="graph"]'),
+             buildPanel: vis('aside.sidebar [data-section="build"]') };
+  });
+  check('UX-1 clicking the active section again shows every panel',
+    !/focus-/.test(allPanels.focus) && allPanels.graphPanel && allPanels.buildPanel, JSON.stringify(allPanels));
+
+  // rail actions reuse the existing surfaces: report, setup, agent
+  await page.click('#rail [data-rail="report"]');
+  await sleep(300);
+  const reportOpen = await page.evaluate(() => !document.getElementById('report-modal').classList.contains('hidden'));
+  await page.click('#report-close');
+  await sleep(200);
+  await page.click('#rail [data-rail="setup"]');
+  await sleep(300);
+  const setupOpen = await page.evaluate(() => !document.getElementById('setup-modal').classList.contains('hidden'));
+  await page.click('#setup-close');
+  await sleep(200);
+  await page.click('#rail [data-rail="agent"]');
+  await sleep(300);
+  const agentOpen = await page.evaluate(() => ({
+    pane: !document.getElementById('bpane-agent').classList.contains('hidden'),
+    tab: document.getElementById('btab-agent').classList.contains('active'),
+  }));
+  check('UX-1 the rail opens Report, Setup and the Agent panel',
+    reportOpen && setupOpen && agentOpen.pane && agentOpen.tab,
+    `report=${reportOpen} setup=${setupOpen} agent=${JSON.stringify(agentOpen)}`);
+
+  // the status bar reflects the model: counts, runner/agent and validity
+  const sb = await page.evaluate(() => {
+    const t = (k) => (document.querySelector(`#statusbar [data-stat="${k}"]`) || {}).textContent || '';
+    return { model: t('model'), level: t('level'), nodes: t('nodes'), edges: t('edges'),
+             runner: t('runner'), agent: t('agent'), validation: t('validation') };
+  });
+  const num = (s) => { const m = String(s).match(/\d+/); return m ? Number(m[0]) : -1; };
+  check('UX-1 the status bar shows the model counts',
+    num(sb.nodes) === expNodes && num(sb.edges) === expEdges, JSON.stringify(sb));
+  check('UX-1 the status bar shows the runner, the agent and validity',
+    /docker|local/.test(sb.runner) && String(sb.agent).trim().length > 0 && /ok|valid/i.test(sb.validation),
+    JSON.stringify(sb));
+
+  // a hidden sidebar clears the focused section: the first click on the section
+  // must reopen it instead of only clearing an invisible focus
+  await page.click('#rail [data-rail="graph"]');
+  await sleep(250);
+  await page.click('#sidebar-toggle');
+  await sleep(250);
+  const wasHidden = await page.evaluate(() => document.querySelector('main.layout').classList.contains('sidebar-hidden'));
+  await page.click('#rail [data-rail="graph"]');
+  await sleep(300);
+  const reopened = await page.evaluate(() => ({
+    hidden: document.querySelector('main.layout').classList.contains('sidebar-hidden'),
+    focus: document.querySelector('aside.sidebar').className,
+    graphPanel: getComputedStyle(document.querySelector('aside.sidebar [data-section="graph"]')).display !== 'none',
+  }));
+  check('UX-1 a section reopens after the sidebar was hidden',
+    wasHidden && !reopened.hidden && /focus-graph/.test(reopened.focus) && reopened.graphPanel,
+    JSON.stringify(reopened));
+
+  // a resized sidebar must stay inside its column after collapse (track must
+  // follow the element width, otherwise it overlaps the stage)
+  await page.evaluate(() => { document.querySelector('aside.sidebar').style.width = '560px'; });
+  await page.click('#sidebar-toggle');
+  await sleep(200);
+  await page.click('#sidebar-toggle');
+  await sleep(300);
+  const geom = await page.evaluate(() => {
+    const sb = document.querySelector('aside.sidebar').getBoundingClientRect();
+    const stage = document.querySelector('section.stage').getBoundingClientRect();
+    return { sidebarRight: Math.round(sb.right), stageLeft: Math.round(stage.left) };
+  });
+  check('UX-1 a resized sidebar stays inside its column after collapsing',
+    geom.sidebarRight <= geom.stageLeft + 1, JSON.stringify(geom));
+
+  // the status bar must follow the run agent (Projects pane), not only the Setup default
+  await page.evaluate(() => {
+    const sel = document.getElementById('bp_agent');
+    sel.innerHTML = '<option value="zz-probe">zz-probe</option>';
+    sel.value = 'zz-probe';
+  });
+  await page.click('#rail [data-rail="build"]');
+  await sleep(300);
+  const agentStat = await page.$eval('#statusbar [data-stat="agent"]', (el) => el.textContent);
+  check('UX-1 the status bar shows the run agent when one is chosen', /zz-probe/.test(agentStat), agentStat);
+
+  await page.close();
+}
+
+async function runProblems(browser) {
+  // UX-2 (docs/UI_REDESIGN_V2.md): a Problems console tab aggregates the formal
+  // check (validation errors + constraint violations) and links to the details.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const g = { nodes: [
+    { id: 'sys://pr', type: 'System', name: 'pr', parent: null, evidence: ['a'] },
+    { id: 'container://pr/c', type: 'Container', name: 'ctr', parent: 'sys://pr', evidence: ['a'] },
+    { id: 'component://pr/a', type: 'Component', name: 'A', parent: 'container://pr/c', evidence: ['a'] },
+    { id: 'component://pr/b', type: 'Component', name: 'B', parent: 'container://pr/c', evidence: ['a'] },
+  ], edges: [{ source: 'component://pr/a', target: 'component://pr/b', type: 'calls' }],
+    constraints: [{ kind: 'forbid_edge', edge_type: 'calls', from: 'Component', to: 'Component' }] };
+  await fetch(`${BASE}/api/models/probPanel`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: g }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'probPanel');
+  await sleep(500);
+
+  const tabPresent = await page.evaluate(() => !!document.getElementById('btab-problems'));
+  await page.evaluate(() => { const b = document.getElementById('btab-problems'); if (b) b.click(); });
+  await sleep(300);
+  const paneVisible = await page.evaluate(() => {
+    const p = document.getElementById('bpane-problems');
+    return !!p && !p.classList.contains('hidden');
+  });
+  check('UX-2 the console has a Problems tab', tabPresent && paneVisible,
+    `tab=${tabPresent} pane=${paneVisible}`);
+
+  await page.evaluate(() => { const b = document.getElementById('prob-check'); if (b) b.click(); });
+  await sleep(900);
+  const problems = await page.evaluate(() => ({
+    summary: (document.getElementById('prob-summary') || {}).textContent || '',
+    list: (document.getElementById('prob-list') || {}).textContent || '',
+    items: document.querySelectorAll('#prob-list .prob-item').length,
+  }));
+  check('UX-2 Problems aggregates the formal check (errors + constraint violations)',
+    /constraint violation/.test(problems.summary) && problems.items >= 1 && /calls/i.test(problems.list),
+    JSON.stringify(problems).slice(0, 260));
+
+  // quick-fix: the deterministic fix (remove the forbidden edge) goes through the gate
+  await page.evaluate(() => { const b = document.getElementById('prob-fix'); if (b) b.click(); });
+  await sleep(1400);
+  const fixedSummary = await page.evaluate(() => (document.getElementById('prob-summary') || {}).textContent || '');
+  const fixedModel = await (await fetch(`${BASE}/api/models/probPanel`)).json();
+  check('UX-2 Fix applies the deterministic fix through the gate',
+    /no problems/.test(fixedSummary) && (fixedModel.edges || []).length === 0,
+    `summary=${fixedSummary.slice(0, 80)} edges=${(fixedModel.edges || []).length}`);
+
+  // Alt+Enter triggers the same fix (reload the model so the page sees the edge again)
+  await fetch(`${BASE}/api/models/probPanel`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ graph: g }) });
+  await loadModel(page, 'probPanel');
+  await sleep(400);
+  await page.evaluate(() => { const b = document.getElementById('btab-problems'); if (b) b.click(); });
+  await sleep(200);
+  await page.evaluate(() => { const b = document.getElementById('prob-check'); if (b) b.click(); });
+  await sleep(900);
+  await page.keyboard.down('Alt');
+  await page.keyboard.press('Enter');
+  await page.keyboard.up('Alt');
+  await sleep(1400);
+  const fixedByKey = await (await fetch(`${BASE}/api/models/probPanel`)).json();
+  check('UX-2 Alt+Enter applies the fix from the Problems tab',
+    (fixedByKey.edges || []).length === 0, `edges=${(fixedByKey.edges || []).length}`);
+
+  await page.evaluate(() => { const b = document.getElementById('prob-goto-validation'); if (b) b.click(); });
+  await sleep(300);
+  const onValidation = await page.evaluate(() => document.getElementById('btab-validation').classList.contains('active'));
+  check('UX-2 Problems links to the Validation tab', onValidation, String(onValidation));
+
+  await page.close();
+}
+
+async function runTrace(browser) {
+  // UX-2b (docs/UI_REDESIGN_V2.md): the Trace console tab surfaces the dialogue,
+  // the feedback summary and the gateway audit that the backend already keeps.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  // the UI posts without an explicit user, so the server stores it under "default"
+  await fetch(`${BASE}/api/dialogue`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role: 'user', text: 'trace probe turn', project: 'traceproj' }) });
+  await fetch(`${BASE}/api/feedback`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: 'explicit', signal: 'up', about: { model: 'traceModel' } }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+
+  const present = await page.evaluate(() => !!document.getElementById('btab-trace'));
+  await page.evaluate(() => { const b = document.getElementById('btab-trace'); if (b) b.click(); });
+  await sleep(1000);
+  const trace = await page.evaluate(() => ({
+    pane: (() => { const p = document.getElementById('bpane-trace'); return !!p && !p.classList.contains('hidden'); })(),
+    dialogues: (document.getElementById('trace-dialogues') || {}).textContent || '',
+    feedback: (document.getElementById('trace-feedback') || {}).textContent || '',
+    audit: (document.getElementById('trace-audit') || {}).textContent || '',
+  }));
+  check('UX-2 the console has a Trace tab', present && trace.pane, JSON.stringify(trace).slice(0, 160));
+  check('UX-2 Trace shows the dialogue and the feedback summary',
+    /trace probe turn/.test(trace.dialogues) && /total/.test(trace.feedback) && /up/.test(trace.feedback),
+    JSON.stringify(trace).slice(0, 280));
+  check('UX-2 Trace shows the gateway audit section',
+    trace.audit.trim().length > 0 && /no gateway calls yet|·/.test(trace.audit),
+    JSON.stringify(trace.audit).slice(0, 120));
+  await page.close();
+}
+
+async function runDiff(browser) {
+  // UX-2c (docs/UI_REDESIGN_V2.md): the Diff console tab runs the acceptance diff
+  // (target model vs result model) and shows the verdict and the gaps.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const base = [
+    { id: 'sys://dx', type: 'System', name: 'dx', parent: null, evidence: ['e1'] },
+    { id: 'container://dx/c', type: 'Container', name: 'ctr', parent: 'sys://dx', evidence: ['e2'] },
+    { id: 'component://dx/a', type: 'Component', name: 'A', parent: 'container://dx/c', evidence: ['e3'] },
+  ];
+  const bNode = { id: 'component://dx/b', type: 'Component', name: 'B', parent: 'container://dx/c', evidence: ['e4'] };
+  const put = (name, nodes) => fetch(`${BASE}/api/models/${name}`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: { nodes, edges: [] } }) });
+  await put('diffTarget', [...base, bNode]);
+  await put('diffPartial', base);
+  await put('diffFull', [...base, bNode]);
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+
+  const present = await page.evaluate(() => !!document.getElementById('btab-diff'));
+  await page.evaluate(() => { const b = document.getElementById('btab-diff'); if (b) b.click(); });
+  await sleep(300);
+  const pane = await page.evaluate(() => {
+    const p = document.getElementById('bpane-diff');
+    return !!p && !p.classList.contains('hidden');
+  });
+  check('UX-2 the console has a Diff tab', present && pane, `tab=${present} pane=${pane}`);
+
+  const accept = async (result) => {
+    await page.evaluate((r) => {
+      const set = (id, v) => { const el = document.getElementById(id); if (el) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); } };
+      set('diff-target', 'diffTarget'); set('diff-result', r);
+      const b = document.getElementById('diff-run'); if (b) b.click();
+    }, result);
+    await sleep(900);
+    return page.evaluate(() => ({
+      summary: (document.getElementById('diff-summary') || {}).textContent || '',
+      list: (document.getElementById('diff-list') || {}).textContent || '',
+    }));
+  };
+
+  const gaps = await accept('diffPartial');
+  check('UX-2 Diff reports a gap when the result misses a target element',
+    /acceptance: gaps/.test(gaps.summary) && /matched 3\/4/.test(gaps.summary) && /missing 1/.test(gaps.summary)
+      && /missing Component B/.test(gaps.list),
+    JSON.stringify(gaps).slice(0, 240));
+
+  const ok = await accept('diffFull');
+  check('UX-2 Diff reports ok when every target element is present',
+    /acceptance: ok/.test(ok.summary) && /missing 0/.test(ok.summary),
+    JSON.stringify(ok.summary).slice(0, 200));
+  await page.close();
+}
+
+async function runSplit(browser) {
+  // UX-3 (docs/UI_REDESIGN_V2.md): a second canvas pane shows another aspect
+  // side by side — the main interface replaces the floating aspect windows.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const g = { nodes: [
+    { id: 'sys://sp', type: 'System', name: 'sp', parent: null, evidence: ['e1'] },
+    { id: 'container://sp/c', type: 'Container', name: 'ctr', parent: 'sys://sp', evidence: ['e2'] },
+    { id: 'component://sp/app', type: 'Component', name: 'App', parent: 'container://sp/c', evidence: ['e3'] },
+    { id: 'sm://sp/flow', type: 'StateMachine', name: 'Flow', parent: 'component://sp/app', evidence: ['e4'] },
+    { id: 'state://sp/a', type: 'State', name: 'A', parent: 'sm://sp/flow', evidence: ['e5'] },
+    { id: 'state://sp/b', type: 'State', name: 'B', parent: 'sm://sp/flow', evidence: ['e6'] },
+    { id: 'data://sp/order', type: 'DataEntity', name: 'Order', parent: 'container://sp/c', evidence: ['e7'] },
+    { id: 'attribute://sp/order/id', type: 'Attribute', name: 'id', parent: 'data://sp/order', evidence: ['e8'] },
+  ], edges: [] };
+  const seeded = await fetch(`${BASE}/api/models/splitF`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ graph: g }) });
+  check('UX-3 split fixture model saved', seeded.ok, `put=${seeded.status}`);
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'splitF');
+  await sleep(500);
+
+  const present = await page.evaluate(() => !!document.getElementById('split-toggle'));
+  await page.evaluate(() => { const b = document.getElementById('split-toggle'); if (b) b.click(); });
+  await sleep(400);
+  const opened = await page.evaluate(() => {
+    const w = document.getElementById('pane-b-wrap');
+    const svg = document.getElementById('canvas-b');
+    return { visible: !!w && !w.classList.contains('hidden'),
+             boxes: svg ? svg.querySelectorAll('rect').length : 0 };
+  });
+  check('UX-3 the split toggle shows a second canvas pane', present && opened.visible && opened.boxes >= 1,
+    JSON.stringify(opened).slice(0, 180));
+
+  // pick the behavior aspect in the second pane
+  await page.evaluate(() => {
+    const sel = document.getElementById('split-aspect');
+    if (sel) { sel.value = 'behavior'; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+  });
+  await sleep(400);
+  const behavior = await page.evaluate(() => {
+    const svg = document.getElementById('canvas-b');
+    return { text: svg ? svg.textContent : '', shapes: svg ? svg.querySelectorAll('rect,circle,ellipse,polygon').length : 0 };
+  });
+  check('UX-3 the second pane renders the chosen aspect',
+    /Flow/.test(behavior.text) && behavior.shapes >= 1, JSON.stringify(behavior).slice(0, 160));
+
+  // the main canvas (pane A) keeps rendering independently
+  const paneA = await page.evaluate(() => document.querySelectorAll('#canvas rect.node-box').length);
+  check('UX-3 the main canvas keeps rendering beside the second pane', paneA >= 1, `paneA=${paneA}`);
+
+  await page.evaluate(() => { const b = document.getElementById('split-close'); if (b) b.click(); });
+  await sleep(300);
+  const closed = await page.evaluate(() => document.getElementById('pane-b-wrap').classList.contains('hidden'));
+  check('UX-3 the second pane closes', closed, String(closed));
   await page.close();
 }
 
@@ -3150,6 +3618,11 @@ async function runLive(browser) {
     await runChatCommands(browser);
     await runValidationPanel(browser);
     await runNavLayers(browser);
+    await runShell(browser);
+    await runProblems(browser);
+    await runTrace(browser);
+    await runDiff(browser);
+    await runSplit(browser);
     await runLive(browser);
   } finally {
     await browser.close();

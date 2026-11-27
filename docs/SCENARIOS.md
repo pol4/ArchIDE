@@ -36,7 +36,8 @@
   формально валидируется, при ошибке шаг откатывается; каждый шаг пишется в
   ленту агента (`aspect \`X\`: +N nodes, +M edges`, пропуски — отдельным
   сообщением). Так состояния/процессы/развёртывание появляются в графе, и
-  соответствующие аспектные окна рисуют диаграммы.
+  соответствующие аспекты рисуются **в основном интерфейсе** (подзакладки и нотации
+  канваса).
   Прогон идёт в **одной непрерывной сессии агента (Ф3.10)**: в docker-режиме контейнер
   поднимается один раз и репозиторий выгружается однократно; в local-режиме это **одна
   непрерывная беседа** — источники отправляются один раз, а каждый аспектный проход
@@ -101,39 +102,91 @@
   узла)** и кликом по крошкам; **+ / − масштабируют вид**, **⌂** возвращает к целой
   системе (сброс фокуса и посадка вида). Внутри блока на канвасе видна **сводка
   содержимого** (сколько и каких дочерних элементов, напр. `3× Component`).
-  Каждое **аспектное окно рисует специализированную нотацию** и имеет **переключатель
-  вида** (`view type`): structure `c4` (**границы контейнеров**, детали в блоках),
-  interface `api`, data `er` (сущности с атрибутами, хранилище-цилиндр, связи
-  **ромбами** с подписью типа), behavior `state` (**стрелки переходов** между
-  состояниями + маркер входа + события), process `bpmn` (**потоки по реальным
-  `flows_to`**: задачи/активности/шлюзы), deployment (**слои с границами**
-  Environment/Node/Runtime/InfraResource + вложения), quality/access `table`, плюс общий
-  `graph`; у interface/process есть **`sequence`** — диаграмма последовательностей,
-  производная из рёбер `calls`/`flows_to`/`publishes`/`subscribes` и операций
-  (лифлайны участников, нумерованные сообщения, фильтр пары «from/to»); вид
-  выгружается в **SVG**. Виды удобны в работе (**Ф2.12**): выбранный вид запоминается для
-  аспекта, окно можно свернуть (и потянуть за размер), вид листается горячими клавишами
-  `,`/`.`, а все представления выгружаются **одним SVG**. Навигация (**Ф2.13**):
+  Аспекты смотрят **в основном интерфейсе**. **Подзакладки канваса** (`C4 | Processes |
+  Data | …`) переключают представление; в подзакладке аспекта виден **весь аспект
+  целиком** (все его элементы модели), а не срез по уровню C4 — уровневы́й срез
+  рассчитан на иерархию и к аспектному набору не применяется (иначе процессы и данные
+  «пропадали»). У подзакладки аспекта есть **переключатель вида прямо в канвасе**
+  (`Graph` по умолчанию — аспект как уровневы́й граф; далее нотации аспекта): interface
+  `api`, data `er` (сущности с атрибутами, хранилище-цилиндр, связи **ромбами** с подписью
+  типа), behavior `state` (**стрелки переходов** между состояниями + маркер входа +
+  события), process `bpmn` (**потоки по реальным `flows_to`**), deployment `tree`
+  (**слои** Environment/Node/Runtime/InfraResource + вложения), quality/access `table`,
+  плюс общий `graph`; у interface/process есть **`sequence`** — диаграмма
+  последовательностей (лифлайны, нумерованные сообщения, **фильтр пары «from/to» прямо
+  над канвасом**). Выбранный вид **запоминается для аспекта** и листается горячими
+  клавишами `,`/`.`. Несколько аспектов одновременно показывает **split** — второй пейн
+  канваса. **Аспектная линза** (клик по чипу аспекта в инспекторе) рисует нотацию аспекта
+  с фокусом на элементе. Нотации выгружаются в **SVG** (все виды — одним файлом).
+  **Плавающих аспект-окон больше нет** — всё в основном интерфейсе. Навигация (**Ф2.13**):
   селектор **уровня C4** показывает уровень целиком (L1–L4), а **поиск узла** по имени
   находит его, включает нужный аспект, выделяет и раскрывает уровень родителя.
+  **IDE-каркас** (`docs/UI_REDESIGN_V2.md`): слева — постоянная **лента разделов**
+  (`Graph · Build · Report · Setup · Agent`). Иконка раздела раскрывает левые панели,
+  **сфокусированные** на нём (повторный клик возвращает все панели), а `Report`/`Setup`/
+  `Agent` открывают уже существующие поверхности, ничего не дублируя. Внизу — **статус-бар**:
+  проект, модель (короткий хэш — после прогона), уровень, runner, агент (выбранный в
+  панели Projects), число узлов/рёбер и индикатор последней валидации. Раскладка и id
+  панелей при этом не меняются.
+  **Problems** (нижняя панель) собирает результаты формальной проверки — ошибки
+  валидации и нарушения ограничений — и ссылается на подробную вкладку Validation.
+  Кнопка **Fix** (или **Alt+Enter**) применяет **детерминированные правки** (напр.
+  удаление запрещённого ребра) транзакцией через gate.
+  **Trace** показывает то, что бэкенд уже хранит: реплики диалога, сводку обратной связи
+  и хвост аудита шлюза. **Diff** прогоняет **приёмку** — сравнение целевой модели с
+  результирующей — и показывает вердикт (`ok`/`gaps`), покрытие и список расхождений.
+  **Split** (кнопка `⫽ split`) открывает **второй пейн канваса** с другим аспектом и
+  его видом — так несколько аспектов видны одновременно прямо в основном интерфейсе
+  (заменяет плавающие аспект-окна).
   Экспорт результата всегда пишет **полную модель** (даже когда активен срез), а
   импорт файла **спрашивает подтверждение** перед перезаписью существующей модели.
 - **Покрытие:** браузер `S4 breadcrumb shown`, `S4 drill-down …`, `Ф2.5 aspect
-  chips/default/locked`, `Ф2.6 multi-aspect`, `Ф2.6b split …`, `Ф2.7 slice applied/reset`,
+  chips/default/locked`, `Ф2.6 an aspect opens as its own view, not stacked on C4`,
+  `Ф2.6 switching the sub-tab replaces the view`, `Ф2.6b split …`, `Ф2.7 slice applied/reset`,
   `Ф2.8 interface view lists operations`, `Ф2.8 data view shows attribute rows and a
   store cylinder`, `Ф2.8 behavior view draws states and events`, `Ф2.8 process view
   draws tasks and a gateway`, `Ф2.8 deployment view renders layered boundaries`, `Ф2.8
-  quality view renders a table`, `Ф2.8 structure view shows in-box child detail`,
+  quality view renders a table`,   `Ф2.8 structure view shows the C4 canvas`,
   `Ф2.8 view-type selector switches the notation`, `Ф2.8 aspect-views fixture model saved`,
   `Ф2.10 sequence fixture model saved`, `Ф2.10 sequence view draws lifelines and messages`,
   `Ф2.10 sequence participant filter narrows the messages`,
+  `Ф2.10 в подзакладке аспекта есть переключатель вида с sequence`,
+  `Ф2.10 sequence рисуется прямо в канвасе (лифлайны и сообщения)`,
+  `Ф2.10 возврат к виду графа в канвасе снимает нотацию`,
   `Ф2.11 notation fixture model saved`, `Ф2.11 state machine draws transitions as arrows`,
   `Ф2.11 process flows follow the declared flows_to edges`, `Ф2.11 deployment renders layered
   boundaries with containment`, `Ф2.11 data relationships are drawn as ER diamonds`,
-  `Ф2.11 structure draws container boundaries (C4)`,
+  `Ф2.11 structure draws the C4 canvas`,
   `Ф2.12 the view type is remembered per aspect`, `Ф2.12 hotkeys switch the view type`,
-  `Ф2.12 a window can be minimized`, `Ф2.12 every aspect view exports as one SVG`,
+  `Ф2.12 the second pane opens and closes`, `Ф2.12 every aspect view exports as one SVG`,
   `Ф2.13 level jump shows one whole C4 level`, `Ф2.13 node search selects and reveals a node`,
+  `C4(5) аспектная подзакладка показывает весь аспект, а не срез по уровням`,
+  `UX-1 the activity rail has the workspace sections`, `UX-1 a status bar is shown`,
+  `UX-1 the rail opens the sidebar focused on the model/view section`,
+  `UX-1 the rail switches to the build/acceptance section`,
+  `UX-1 clicking the active section again shows every panel`,
+  `UX-1 the rail opens Report, Setup and the Agent panel`,
+  `UX-1 the status bar shows the model counts`,
+  `UX-1 the status bar shows the runner, the agent and validity`,
+  `UX-1 a section reopens after the sidebar was hidden`,
+  `UX-1 a resized sidebar stays inside its column after collapsing`,
+  `UX-1 the status bar shows the run agent when one is chosen`,
+  `UX-2 the console has a Problems tab`,
+  `UX-2 Problems aggregates the formal check (errors + constraint violations)`,
+  `UX-2 Problems links to the Validation tab`,
+  `UX-2 Fix applies the deterministic fix through the gate`,
+  `UX-2 Alt+Enter applies the fix from the Problems tab`,
+  `UX-2 the console has a Trace tab`,
+  `UX-2 Trace shows the dialogue and the feedback summary`,
+  `UX-2 Trace shows the gateway audit section`,
+  `UX-2 the console has a Diff tab`,
+  `UX-2 Diff reports a gap when the result misses a target element`,
+  `UX-2 Diff reports ok when every target element is present`,
+  `UX-3 split fixture model saved`,
+  `UX-3 the split toggle shows a second canvas pane`,
+  `UX-3 the second pane renders the chosen aspect`,
+  `UX-3 the main canvas keeps rendering beside the second pane`,
+  `UX-3 the second pane closes`,
   `Ф2.9 zoom-in changes the view scale`, `Ф2.9 home fits the whole view again`, `Ф2.9
   level-up returns to the parent level`, `Ф2.9 level controls exist`, `Ф2.9 level
   controls change how many layers are visible`, `Ф2.9 home resets the aspect filter`,
@@ -205,13 +258,14 @@
 - **Цель:** править модель (add/update/remove) с автоматическим сохранением
   непротиворечивости.
 - **Шаги:** загрузить модель на канву → **визуально** добавить узел (`＋`), переименовать
-  (выбор → Rename) или удалить (Delete); открыть **окна аспектов** и править там; всё
+  (выбор → Rename) или удалить (Delete); открыть **вид аспекта** (подзакладку канваса) и
+  править там; всё
   идёт через gate; удаление — с referential actions; impact/auto-repair.
 - **Ожидание:** валидные правки применяются и сохраняются; невалидные блокируются (422);
   `cascade`/`restrict` работают; impact виден; auto-repair чинит висячие ссылки.
 - **Покрытие:** API `Ф4.1 edit/gate`, `Ф4.2 cascade/restrict`, `Ф4.3 impact/auto-repair`,
   `Ф4.4 constraints/validate`, `Ф4.5 ownership/conflict`, `Ф4.9 review`, `Ф4.10 reconcile`;
-  браузер `Ф4.6 visual edit/aspect windows`, `Ф4.7 chat edit`, `Ф4.8 custom aspect`.
+  браузер `Ф4.6 visual edit/split aspect view`, `Ф4.7 chat edit`, `Ф4.8 custom aspect`.
 
 ## S11 — Персональные документы и маркированный RAG
 - **Цель:** архитектор отдаёт документы (Markdown/CSV) как требования/справку; они

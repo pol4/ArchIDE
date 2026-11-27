@@ -136,12 +136,15 @@ const CONFIG_FIELDS = [
 const state = {
   config: null, agents: [], runId: null, since: 0, poll: null, saveTimer: null,
   graph: null, fullGraph: null, focus: null, selected: null, byId: null, kids: null, rootId: null,
-  awinMode: {}, awinSeq: {}, lastAwin: null, lens: null, lensFocus: null,
+  awinSeq: {}, lens: null, lensFocus: null,
+  split: false, splitView: null, _splitSig: null, _seqSig: null,
   levelOnly: null, levelsUp: 1, levelsDown: 2,
   sourceMode: "all", aspects: new Set(["structure"]),
   view: "c4", treeSel: null, treeHidden: false, groupMode: "containers",
+  canvasMode: {},
   layout: { mode: "", layout: "", positions: {} }, layoutModel: null, layoutTimer: null,
   ragHits: [], promptHistory: [], promptIndex: 0, pendingDoc: null, modelName: null,
+  railFocus: null, modelHash: null, validation: null, problemViolations: [], diff: null, _sbSig: null,
 };
 
 async function api(path, options) {
@@ -175,6 +178,120 @@ function truncate(text, n) {
   return text.length > n ? text.slice(0, n - 1) + "…" : text;
 }
 
+// UX-1 (docs/UI_REDESIGN_V2.md): the status bar mirrors the model state —
+// project, model (+ short hash), level, runner, agent, counts and validity.
+// The cells are built here (single source of truth) and the function only
+// touches the DOM when the state actually changed.
+const STATUS_CELLS = [
+  ["project", "active project"], ["model", "active model"], ["level", "C4 level shown"],
+  ["runner", "agent runner"], ["agent", "agent used by runs"],
+  ["nodes", "nodes in the model"], ["edges", "edges in the model"],
+  ["validation", "last validation result"],
+];
+
+function buildStatusCells(bar) {
+  if (bar.dataset.built === "1") return;
+  bar.dataset.built = "1";
+  STATUS_CELLS.forEach(([key, title]) => {
+    const span = document.createElement("span");
+    span.dataset.stat = key;
+    span.title = title;
+    if (key === "validation") span.className = "sb-valid";
+    bar.appendChild(span);
+  });
+}
+
+function updateStatusBar() {
+  const bar = $("statusbar");
+  if (!bar) return;
+  buildStatusCells(bar);
+  const graph = state.fullGraph || state.graph;
+  const nodes = graph && graph.nodes ? graph.nodes.length : 0;
+  const edges = graph && graph.edges ? graph.edges.length : 0;
+  const level = state.levelOnly != null ? `L${Number(state.levelOnly) + 1}` : "auto";
+  const cfgRunner = state.config && state.config.agent && state.config.agent.runner;
+  const runner = cfgRunner || ($("runner") ? $("runner").value : "") || "—";
+  // the runs use the agent chosen in the Projects pane; #agent is only the default
+  const agent = ($("bp_agent") && $("bp_agent").value)
+    || ($("agent") && $("agent").value) || "—";
+  const model = state.modelName
+    ? state.modelName + (state.modelHash ? " · " + String(state.modelHash).slice(0, 7) : "")
+    : "—";
+  const v = state.validation;
+  const validFlag = v ? (v.ok ? "ok" : "err:" + (v.errors || []).length) : "";
+  const sig = [state.project || "", model, level, runner, agent, nodes, edges, validFlag].join("|");
+  if (sig === state._sbSig) return;
+  state._sbSig = sig;
+  const set = (k, text, cls) => {
+    const el = bar.querySelector(`[data-stat="${k}"]`);
+    if (!el) return;
+    el.textContent = text;
+    if (cls != null) el.className = cls;
+  };
+  set("project", `project: ${state.project || "—"}`);
+  set("model", `model: ${model}`);
+  set("level", `level: ${level}`);
+  set("runner", `runner: ${runner}`);
+  set("agent", `agent: ${agent}`);
+  set("nodes", `nodes: ${nodes}`);
+  set("edges", `edges: ${edges}`);
+  set("validation",
+    v ? `validation: ${v.ok ? "valid" : `invalid (${(v.errors || []).length})`}` : "validation: —",
+    "sb-valid" + (v ? (v.ok ? " ok" : " err") : ""));
+}
+
+// The sidebar width lives on the element (resize / restore); the grid track must
+// follow it, otherwise a width that no longer matches the track overflows it.
+function syncGridColumns() {
+  const layout = document.querySelector("main.layout");
+  if (!layout) return;
+  const sb = document.querySelector("aside.sidebar");
+  if (layout.classList.contains("sidebar-hidden") || !sb || !sb.style.width) {
+    layout.style.gridTemplateColumns = "";
+    return;
+  }
+  const insp = layout.classList.contains("inspector-open") ? " 340px" : "";
+  layout.style.gridTemplateColumns = `44px ${sb.style.width} 1fr${insp}`;
+}
+
+// UX-1: the activity rail focuses the sidebar on a workspace section; report,
+// setup and agent reuse the existing surfaces (no feature is duplicated).
+function setRailFocus(section) {
+  const layout = document.querySelector("main.layout");
+  const sb = document.querySelector("aside.sidebar");
+  if (!sb) return;
+  // a hidden sidebar has no focused section: the first click must reopen it
+  const shown = !!(layout && !layout.classList.contains("sidebar-hidden"));
+  const next = (state.railFocus === section && shown) ? null : section;
+  state.railFocus = next;
+  sb.classList.toggle("focus-graph", next === "graph");
+  sb.classList.toggle("focus-build", next === "build");
+  if (next && layout) {
+    layout.classList.remove("sidebar-hidden");
+    state.sidebarHidden = false;
+    syncGridColumns();
+  }
+  document.querySelectorAll("#rail [data-rail]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.rail === next);
+  });
+  if (state.graph || state.fullGraph) render();
+  persistUi();
+}
+
+function wireRail() {
+  const rail = $("rail");
+  if (!rail) return;
+  rail.querySelectorAll("[data-rail]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const section = btn.dataset.rail;
+      if (section === "report") { if ($("report-open")) $("report-open").click(); return; }
+      if (section === "setup") { if ($("setup-open")) $("setup-open").click(); return; }
+      if (section === "agent") { showBottom("agent"); return; }
+      setRailFocus(section);
+    });
+  });
+}
+
 // ------------------------------------------------------------------ config
 
 function applyConfig(config) {
@@ -196,6 +313,7 @@ function applyConfig(config) {
   $("strategy").value = ctx.strategy || "extract";
   $("compare_docs").checked = ctx.compare_docs !== false;
   if ($("bp_repo")) $("bp_repo").value = (config.repo && config.repo.last) || "";
+  updateStatusBar();
 }
 
 function collectConfig() {
@@ -383,6 +501,7 @@ async function startReconstruction(repo, agent, projectId, options) {
 
 function logMeta(meta) {
   if (!meta) return;
+  state.modelHash = meta.model_hash || state.modelHash;
   const c = meta.context || {};
   const ctxLine = c.compressed
     ? `context: compressed ${c.original_chars}->${c.final_chars} chars ` +
@@ -396,6 +515,7 @@ function logMeta(meta) {
     "repo: " + meta.repo_path + "\n" +
     ctxLine + (modelLine ? "\n" + modelLine : "")
   );
+  updateStatusBar();
 }
 
 // ------------------------------------------------------------------ init
@@ -551,7 +671,7 @@ function projectView() {
     focus: state.focus || null,
     aspects: [...(state.aspects || new Set())],
     sourceMode: state.sourceMode || "all",
-    awinMode: state.awinMode || {},
+    canvasMode: state.canvasMode || {},
   };
 }
 
@@ -565,7 +685,7 @@ function applyProjectView(view) {
   state.focus = v.focus || null;
   if (Array.isArray(v.aspects) && v.aspects.length) state.aspects = new Set(v.aspects);
   if (v.sourceMode) state.sourceMode = v.sourceMode;
-  if (v.awinMode) state.awinMode = v.awinMode;
+  if (v.canvasMode) state.canvasMode = v.canvasMode;
   const levelSelect = $("level-jump");
   if (levelSelect) levelSelect.value = state.levelOnly === null ? "" : String(state.levelOnly);
   buildAspectChips();
@@ -853,6 +973,10 @@ async function valCheck() {
       + (errors.length ? "\n" + errors.slice(0, 6).map((e) => "· " + e).join("\n") : "")
       + (violations.length ? "\n" + violations.slice(0, 6).map((v) => "· " + (v.message || JSON.stringify(v))).join("\n") : ""));
     valAppend(`check: ${validation.ok ? "ok" : "errors"} · violations ${violations.length}`);
+    state.validation = validation;   // the status bar mirrors the last formal check
+    state.problemViolations = violations;
+    updateStatusBar();
+    renderProblems(validation, violations);
     recordProjectChat("agent", `validation ${name}: ${validation.ok ? "ok" : "errors"} · violations ${violations.length}`,
                       { outcome: "validation", ok: !!validation.ok, violations: violations.length });
     return res;
@@ -921,6 +1045,17 @@ function wireValidation() {
   $("val-agent").addEventListener("click", valAgent);
   $("val-propose").addEventListener("click", () => valReconcile(false));
   $("val-apply").addEventListener("click", () => valReconcile(true));
+  // UX-2: the Problems tab aggregates the same formal check and links to the details
+  if ($("btab-problems")) $("btab-problems").addEventListener("click", () => showBottom("problems"));
+  if ($("prob-check")) $("prob-check").addEventListener("click", valCheck);
+  if ($("prob-fix")) $("prob-fix").addEventListener("click", fixProblems);
+  if ($("prob-goto-validation")) $("prob-goto-validation").addEventListener("click", () => showBottom("validation"));
+  // UX-2: Trace surfaces the dialogue, feedback and gateway audit (read-only)
+  if ($("btab-trace")) $("btab-trace").addEventListener("click", () => showBottom("trace"));
+  if ($("trace-refresh")) $("trace-refresh").addEventListener("click", refreshTrace);
+  // UX-2: Diff runs the acceptance diff (target vs result model)
+  if ($("btab-diff")) $("btab-diff").addEventListener("click", () => showBottom("diff"));
+  if ($("diff-run")) $("diff-run").addEventListener("click", runDiff);
   if ($("insp-validate")) {
     $("insp-validate").addEventListener("click", async () => {
       showBottom("validation");
@@ -963,9 +1098,9 @@ function persistUi() {
       sidebarHidden: !!(layout && layout.classList.contains("sidebar-hidden")),
       bottom: state.bottom || "projects",
       open: !!(layout && layout.classList.contains("inspector-open")),
-      awinMode: state.awinMode || {},
       theme: document.documentElement.dataset.theme || "dark",
       view: state.view || "c4",
+      canvasMode: state.canvasMode || {},
       groupMode: state.groupMode || "containers",
       treeHidden: !!state.treeHidden,
       treeSel: state.treeSel || null,
@@ -989,9 +1124,9 @@ async function restoreUi() {
   const saved = savedUi();
   if (!saved) return;
   if (saved.theme === "light") document.documentElement.dataset.theme = "light";
-  if (saved.awinMode) state.awinMode = saved.awinMode;
   if (typeof saved.levelsUp === "number") state.levelsUp = saved.levelsUp;
   if (typeof saved.view === "string" && VIEW_TABS.includes(saved.view)) state.view = saved.view;
+  if (saved.canvasMode) state.canvasMode = saved.canvasMode;
   if (saved.groupMode === "deployment" || saved.groupMode === "containers") state.groupMode = saved.groupMode;
   if ($("group-mode")) $("group-mode").value = state.groupMode;
   if (saved.treeSel) state.treeSel = saved.treeSel;
@@ -1039,6 +1174,8 @@ async function restoreUi() {
     if (layout) layout.classList.add("inspector-open");
   }
   if (saved.bottom && saved.bottom !== "events") showBottom(saved.bottom);
+  syncViewTabs();          // the restored view must highlight its canvas sub-tab
+  buildModeTabs();         // and rebuild the inline view-type switcher for it
   render();
 }
 
@@ -1219,6 +1356,14 @@ function wireLayout() {
   const layout = document.querySelector("main.layout");
   const setHidden = (hidden) => {
     if (layout) layout.classList.toggle("sidebar-hidden", hidden);
+    if (hidden) {
+      // a hidden sidebar has no focused section: the rail must not stay "active"
+      state.railFocus = null;
+      const sb = document.querySelector("aside.sidebar");
+      if (sb) sb.classList.remove("focus-graph", "focus-build");
+      document.querySelectorAll("#rail [data-rail]").forEach((b) => b.classList.remove("active"));
+    }
+    syncGridColumns();
     state.sidebarHidden = hidden;
     // the canvas just changed size: re-fit so the graph stays centred and visible
     if (state.graph || state.fullGraph) render();
@@ -1226,6 +1371,7 @@ function wireLayout() {
   };
   setHidden(true);   // the graph gets the whole screen by default
   if (layout) layout.dataset.wired = "1";
+  wireRail();
   $("sidebar-toggle").addEventListener("click", () => {
     setHidden(!(layout && layout.classList.contains("sidebar-hidden")));
   });
@@ -1391,12 +1537,30 @@ function renderLensBar() {
     });
     select.dataset.aspect = state.lens;
   }
-  select.value = (state.awinMode && state.awinMode[state.lens]) || ASPECT_DEFAULT_MODE[state.lens] || "graph";
+  select.value = preferredModeFor(state.lens);
 }
 
 function hideLensBar() {
   const bar = $("lens-bar");
   if (bar) bar.classList.add("hidden");
+}
+
+// Draw a notation into an SVG fitted by viewBox (shared by the aspect lens, the
+// inline canvas view-type switcher and the split pane). Does not touch the
+// layered camera, so it is safe for a non-primary pane.
+function renderNotationInto(svg, aspect, mode, graph, nodes) {
+  const diagram = (ASPECT_RENDERERS[mode] || rGraph)(aspect, graph, nodes);
+  const w = Number(diagram.getAttribute("width")) || 900;
+  const h = Number(diagram.getAttribute("height")) || 500;
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+  svg.innerHTML = diagram.innerHTML;
+}
+
+function renderFittedDiagram(svg, aspect, mode, graph, nodes) {
+  renderNotationInto(svg, aspect, mode, graph, nodes);
+  state._cam = null;        // fitted by viewBox: the layered camera does not apply
+  state._viewport = null;   // the layered viewport was just replaced with the notation
 }
 
 function drawLens(aspect) {
@@ -1409,15 +1573,9 @@ function drawLens(aspect) {
     svg.innerHTML = `<text x="20" y="40" class="node-detail">no elements of the ${aspect} aspect</text>`;
     return;
   }
-  const mode = (state.awinMode && state.awinMode[aspect]) || ASPECT_DEFAULT_MODE[aspect] || "graph";
-  let diagram;
-  try { diagram = (ASPECT_RENDERERS[mode] || rGraph)(aspect, graph, nodes); }
+  const mode = preferredModeFor(aspect);
+  try { renderFittedDiagram(svg, aspect, mode, graph, nodes); }
   catch (e) { svg.innerHTML = `<text x="20" y="40" class="node-detail">render failed: ${e.message}</text>`; return; }
-  const w = Number(diagram.getAttribute("width")) || 800;
-  const h = Number(diagram.getAttribute("height")) || 400;
-  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
-  svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
-  svg.innerHTML = diagram.innerHTML;
   // mark the element the lens was opened from
   const focus = state.lensFocus ? (graph.nodes || []).find((n) => n.id === state.lensFocus) : null;
   if (focus) {
@@ -1426,8 +1584,6 @@ function drawLens(aspect) {
       if (t.textContent.trim() === name) { t.setAttribute("fill", "var(--accent)"); t.setAttribute("font-weight", "700"); }
     });
   }
-  state._cam = null;   // the lens is fitted by viewBox: pan/zoom of the C4 view do not apply
-  state._viewport = null;
 }
 
 function showAspectLens(aspect, nodeId) {
@@ -1488,7 +1644,7 @@ function linkFromInspector() {
 function showBottom(tab) {
   const drawer = $("events-drawer");
   if (drawer) drawer.classList.add("open");
-  ["events", "agent", "projects", "validation"].forEach((name) => {
+  ["events", "agent", "projects", "validation", "problems", "diff", "trace"].forEach((name) => {
     const pane = $("bpane-" + name);
     if (pane) pane.classList.toggle("hidden", name !== tab);
     const tabEl = $("btab-" + name);
@@ -1500,7 +1656,105 @@ function showBottom(tab) {
     if ($("prompt_input")) $("prompt_input").focus();
   }
   if (tab === "projects") renderProjectsPane();
+  if (tab === "diff") fillDiffInputs();
+  if (tab === "trace") refreshTrace();
   persistUi();
+}
+
+// UX-2 (docs/UI_REDESIGN_V2.md): the Diff tab runs the acceptance diff between a
+// target model and the result model (the architect panel keeps the single fields).
+function fillDiffInputs() {
+  const target = $("diff-target");
+  const result = $("diff-result");
+  if (target && !target.value) target.value = state.modelName || ($("arch_model") ? $("arch_model").value : "");
+  if (result && !result.value) result.value = $("arch_target") ? $("arch_target").value : "";
+}
+
+function renderDiff(d) {
+  const sum = $("diff-summary");
+  const list = $("diff-list");
+  if (!sum) return;
+  if (!d) {
+    sum.className = "log";
+    sum.textContent = "no diff yet — pick a target and a result model, then Run";
+    if (list) list.innerHTML = "";
+    return;
+  }
+  const s = d.summary || {};
+  const ok = d.verdict === "ok";
+  sum.className = "log " + (ok ? "ok" : "warn");
+  const req = d.requirements || { covered: 0, total: 0 };
+  sum.textContent = `acceptance: ${d.verdict} · matched ${s.matched}/${s.target_elements}`
+    + ` · missing ${s.missing} (in scope ${s.missing_in_scope}) · extra ${s.extra} · changed ${s.changed}`
+    + ` · coverage ${Math.round((s.coverage || 0) * 100)}%`
+    + ` · requirements ${req.covered}/${req.total}`
+    + (d.scope ? ` · scope ${d.scope}` : "");
+  if (!list) return;
+  list.innerHTML = "";
+  const add = (cls, text) => {
+    const row = document.createElement("div");
+    row.className = "prob-item " + cls;
+    row.textContent = text;
+    list.appendChild(row);
+  };
+  (d.missing || []).forEach((n) => add("err", `✕ missing ${n.type} ${n.name || n.id} (${n.aspect})`));
+  (d.changed || []).forEach((n) => add("warn", `! changed ${n.name || n.target}: ${n.changed}`));
+  (d.extra || []).forEach((n) => add("warn", `+ extra ${n.type} ${n.name || n.id} (${n.aspect})`));
+  ((d.requirements || {}).uncovered || []).forEach((id) => add("warn", `! uncovered requirement ${id}`));
+  if (!list.children.length) add("ok", "no gaps");
+}
+
+async function runDiff() {
+  const target = $("diff-target") ? $("diff-target").value.trim() : "";
+  const result = $("diff-result") ? $("diff-result").value.trim() : "";
+  const sum = $("diff-summary");
+  if (!target || !result) { if (sum) sum.textContent = "enter the target and the result model name"; return; }
+  if (sum) sum.textContent = "diffing…";
+  try {
+    const d = await api("/api/graphdiff", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target_model: target, result_model: result,
+        scope: ($("diff-scope") ? $("diff-scope").value.trim() : "") || undefined }),
+    });
+    state.diff = d;
+    renderDiff(d);
+    setStatus(`acceptance: ${d.verdict}`, d.verdict === "ok" ? "ok" : "error");
+  } catch (e) { if (sum) sum.textContent = "diff failed: " + e.message; }
+}
+
+// UX-2 (docs/UI_REDESIGN_V2.md): the Trace tab surfaces what the backend already
+// keeps — the dialogue turns, the feedback summary and the gateway audit tail.
+async function refreshTrace() {
+  const dlg = $("trace-dialogues");
+  const fb = $("trace-feedback");
+  const au = $("trace-audit");
+  if (!dlg) return;
+  dlg.textContent = "loading…";
+  fb.textContent = "loading…";
+  au.textContent = "loading…";
+  try {
+    const res = await api("/api/dialogue?limit=20");
+    const turns = res.turns || [];
+    dlg.textContent = turns.length
+      ? turns.slice().reverse()
+          .map((t) => `${t.role}: ${truncate(t.text, 120)}${t.project ? " · " + t.project : ""}`)
+          .join("\n")
+      : "no dialogue yet";
+  } catch (e) { dlg.textContent = "dialogue failed: " + e.message; }
+  try {
+    const res = await api("/api/feedback/summary");
+    const sum = res.summary || {};
+    const sig = Object.entries(sum.by_signal || {}).map(([k, n]) => `${k}:${n}`).join(" ");
+    fb.textContent = `total: ${sum.total || 0}${sig ? " · " + sig : ""}`
+      + (sum.average_score != null ? " · avg " + Number(sum.average_score).toFixed(2) : "");
+  } catch (e) { fb.textContent = "feedback failed: " + e.message; }
+  try {
+    const res = await api("/api/gateway/audit");
+    const rows = res.audit || [];
+    au.textContent = rows.length
+      ? rows.slice(-20).map((r) => `${r.principal || "?"} · ${r.model || "?"} · ${r.status || "?"}`).join("\n")
+      : "no gateway calls yet";
+  } catch (e) { au.textContent = "audit failed: " + e.message; }
 }
 
 function updateAgentContext() {
@@ -1584,7 +1838,8 @@ function wireInspector() {
   $("lens-back").addEventListener("click", closeLens);
   $("lens-mode").addEventListener("change", () => {
     if (!state.lens) return;
-    state.awinMode[state.lens] = $("lens-mode").value;
+    state.canvasMode[state.lens] = $("lens-mode").value;
+    state._splitSig = null;
     render();
   });
   $("insp-close").addEventListener("click", closeInspector);
@@ -1598,6 +1853,15 @@ function wireInspector() {
 }
 
 // Report tab: validation + per-aspect metrics + requirement coverage
+// UX-3: build results (artifacts, coverage) show in the Report modal, not in
+// floating windows.
+function showReportText(text) {
+  const body = $("report-body");
+  if (body) body.textContent = text;
+  const modal = $("report-modal");
+  if (modal) modal.classList.remove("hidden");
+}
+
 async function refreshReport() {
   const body = $("report-body");
   const name = state.modelName;
@@ -1759,17 +2023,23 @@ function wireControls() {
     else if (ev.key === "0") { goHome(); }
     else if (ev.key === "Escape" || ev.key === "Backspace") { zoomOut(); }
     else if (ev.key === "," || ev.key === ".") {
-      const aspect = state.lastAwin;
-      if (!aspect) { setStatus("no aspect window open", "error"); return; }
-      const modes = ASPECT_MODES[aspect] || ["graph"];
-      const current = (state.awinMode && state.awinMode[aspect]) || ASPECT_DEFAULT_MODE[aspect] || "graph";
+      // cycle the view type of the active aspect view on the canvas
+      const aspect = state.view && state.view !== "c4" ? state.view : null;
+      if (!aspect) { setStatus("open an aspect view first", "error"); return; }
+      const modes = canvasModesFor(aspect);
+      if (modes.length < 2) { setStatus(`no alternate view for ${aspect}`, "error"); return; }
+      const current = canvasModeFor(aspect);
       const step = ev.key === "." ? 1 : modes.length - 1;
       const next = modes[(modes.indexOf(current) + step) % modes.length];
-      state.awinMode[aspect] = next;
-      const select = document.querySelector(`#awin-${aspect} .awin-mode`);
-      if (select) select.value = next;
-      renderAspectWindow(aspect);
+      state.canvasMode[aspect] = next;
+      state._splitSig = null;
+      render();
       setStatus(`view type: ${aspect} · ${next}`, "ok");
+    }
+    else if (ev.key === "Enter" && ev.altKey) {
+      // UX-2 quick-fix: apply the deterministic fixes from the Problems tab
+      const pane = $("bpane-problems");
+      if (pane && !pane.classList.contains("hidden")) { ev.preventDefault(); fixProblems(); }
     }
   });
   $("level-jump").addEventListener("change", applyLevelJump);
@@ -1820,7 +2090,7 @@ function wireControls() {
   $("node-delete").addEventListener("click", deleteSelectedNode);
   $("node-focus").addEventListener("click", focusSelectedNode);
   $("node-rename-apply").addEventListener("click", renameSelectedNode);
-  $("win-open").addEventListener("click", () => openAspectWindow($("win_aspect").value));
+  wireSplit();
   $("export").addEventListener("click", exportGraph);
   if ($("bp_doc")) $("bp_doc").addEventListener("click", exportDocumentation);
   $("import_file").addEventListener("change", () => importGraph($("import_file").files[0]));
@@ -2327,7 +2597,9 @@ async function generateArtifacts() {
       body: JSON.stringify({ kinds: ["openapi", "ddl", "schema", "skeleton"] }),
     });
     const arts = res.artifacts || {};
-    openArtifactsWindow(arts);
+    showReportText(Object.keys(arts).length
+      ? Object.entries(arts).map(([k, v]) => `# ${k}\n${v}`).join("\n\n")
+      : "no artifacts");
     $("gen-info").textContent = Object.keys(arts).length
       ? Object.entries(arts).map(([k, v]) => `${k}: ${v.length} chars`).join("\n")
       : "no artifacts";
@@ -2345,7 +2617,9 @@ async function showCoverageMatrix() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     });
-    openCoverageWindow(res);
+    const rows = ((res && res.matrix) || [])
+      .map((r) => `${r.element}  ${r.covered ? "covered" : "—"}`).join("\n");
+    showReportText(`Coverage ${(res && res.covered) || 0}/${(res && res.total) || 0}\n\n${rows}`);
     $("gen-info").textContent = `coverage: ${res.covered}/${res.total} (${Math.round((res.ratio || 0) * 100)}%)`;
   } catch (e) {
     $("gen-info").textContent = "coverage failed: " + e.message;
@@ -2366,7 +2640,6 @@ function applyCanvasEdit(operations) {
     state.graph = res.model;
     state.fullGraph = res.model;
     render();
-    renderAllAspectWindows();
     setStatus("edit applied", "ok");
   }).catch((e) => setStatus("edit rejected: " + e.message, "error"));
 }
@@ -2445,11 +2718,11 @@ const ASPECT_MODES = {
   deployment: ["tree", "graph"],
   quality: ["table", "graph"],
 };
+// the notation an aspect falls back to when no view type was chosen yet
 const ASPECT_DEFAULT_MODE = {
-  structure: "c4", interface: "api", data: "er", behavior: "state",
+  structure: "graph", interface: "api", data: "er", behavior: "state",
   process: "bpmn", access: "graph", deployment: "tree", quality: "table",
 };
-
 function awinKids(graph) {
   const kids = new Map();
   (graph.nodes || []).forEach((n) => {
@@ -3099,40 +3372,6 @@ function rGraph(aspect, graph, nodes, orderOverride) {
 }
 
 // sequence view: participant pair filter (Ф2.10)
-function buildSeqFilters(aspect, graph) {
-  const wrap = document.createElement("div");
-  wrap.className = "awin-filters";
-  const { labels } = seqData(graph);
-  [["from", "from"], ["to", "to"]].forEach(([key, title]) => {
-    const sel = document.createElement("select");
-    sel.className = "mini awin-seq-" + key;
-    sel.title = `sequence: ${title} participant`;
-    const any = document.createElement("option");
-    any.value = "";
-    any.textContent = `${title}: any`;
-    sel.appendChild(any);
-    [...labels.entries()]
-      .sort((a, b) => String(a[1]).localeCompare(String(b[1])))
-      .forEach(([id, name]) => {
-        const option = document.createElement("option");
-        option.value = id;
-        option.textContent = String(name).slice(0, 18);
-        sel.appendChild(option);
-      });
-    const current = (state.awinSeq && state.awinSeq[aspect] && state.awinSeq[aspect][key]) || "";
-    sel.value = current;
-    sel.addEventListener("change", () => {
-      if (!state.awinSeq) state.awinSeq = {};
-      const pair = state.awinSeq[aspect] || { from: "", to: "" };
-      pair[key] = sel.value;
-      state.awinSeq[aspect] = pair;
-      renderAspectWindow(aspect);
-    });
-    wrap.appendChild(sel);
-  });
-  return wrap;
-}
-
 function download(text, filename, mime) {
   const blob = new Blob([text], { type: mime || "application/octet-stream" });
   const url = URL.createObjectURL(blob);
@@ -3155,7 +3394,7 @@ function exportAllAspects() {
   Object.keys(ASPECT_TYPES || {}).forEach((aspect) => {
     const nodes = (graph.nodes || []).filter((n) => aspectOf(n) === aspect);
     if (!nodes.length) return;
-    const mode = (state.awinMode && state.awinMode[aspect]) || ASPECT_DEFAULT_MODE[aspect] || "graph";
+    const mode = preferredModeFor(aspect);
     const draw = ASPECT_RENDERERS[mode] || rGraph;
     let svg;
     try { svg = draw(aspect, graph, nodes); } catch (e) { return; }
@@ -3203,172 +3442,6 @@ function findNode() {
   state.selected = hit.id;
   render();
   setStatus(`found ${hit.name || hit.id}`, "ok");
-}
-
-function renderAspectWindow(aspect) {
-  const win = $("awin-" + aspect);
-  if (!win) return;
-  const body = win.querySelector(".awin-body");
-  const graph = state.fullGraph || state.graph;
-  body.innerHTML = "";
-  if (!graph || !(graph.nodes || []).length) {
-    body.innerHTML = "<div class='muted'>no model loaded</div>";
-    return;
-  }
-  const nodes = (graph.nodes || []).filter((n) => aspectOf(n) === aspect);
-  if (!nodes.length) {
-    body.innerHTML = "<div class='muted'>no elements</div>";
-    return;
-  }
-  const mode = (state.awinMode && state.awinMode[aspect]) || ASPECT_DEFAULT_MODE[aspect] || "graph";
-  const draw = ASPECT_RENDERERS[mode] || rGraph;
-  if (mode === "sequence") body.appendChild(buildSeqFilters(aspect, graph));
-  try {
-    body.appendChild(draw(aspect, graph, nodes));
-  } catch (err) {
-    body.innerHTML = "<div class='muted'>render failed: " + err.message + "</div>";
-  }
-}
-
-function exportAspectSvg(aspect) {
-  const win = $("awin-" + aspect);
-  const svg = win && win.querySelector(".awin-body svg");
-  if (!svg) { setStatus("nothing to export for " + aspect, "error"); return; }
-  const blob = new Blob([svg.outerHTML], { type: "image/svg+xml" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = (state.modelName || "architecture") + "-" + aspect + ".svg";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-  setStatus("exported " + a.download, "ok");
-}
-
-function renderAllAspectWindows() {
-  document.querySelectorAll("#windows .awin").forEach((w) => renderAspectWindow(w.id.replace("awin-", "")));
-}
-
-function addAspectElement(aspect) {
-  const win = $("awin-" + aspect);
-  if (!win) return;
-  const name = win.querySelector(".awin-add input").value.trim();
-  const type = win.querySelector(".awin-add select").value;
-  if (!name) return;
-  const parent = state.focus || state.rootId;
-  const id = `${type.toLowerCase()}://${(state.modelName || "app")}/${name.replace(/[^A-Za-z0-9._-]+/g, "-")}`;
-  applyCanvasEdit([{ op: "add_node", node: { id, type, name, parent, evidence: [] } }]);
-}
-
-function makeDraggable(win) {
-  const head = win.querySelector(".awin-head");
-  let dragging = false, sx = 0, sy = 0;
-  head.addEventListener("mousedown", (e) => {
-    dragging = true;
-    sx = e.clientX - win.offsetLeft;
-    sy = e.clientY - win.offsetTop;
-    e.preventDefault();
-  });
-  window.addEventListener("mousemove", (e) => {
-    if (!dragging) return;
-    win.style.left = (e.clientX - sx) + "px";
-    win.style.top = (e.clientY - sy) + "px";
-  });
-  window.addEventListener("mouseup", () => { dragging = false; });
-}
-
-function openArtifactsWindow(artifacts) {
-  const winId = "awin-artifacts";
-  if ($(winId)) $(winId).remove();
-  const names = Object.keys(artifacts || {});
-  const win = document.createElement("div");
-  win.className = "awin wide";
-  win.id = winId;
-  win.style.left = "40px";
-  win.style.top = "40px";
-  win.innerHTML = `
-    <div class="awin-head"><span>Generated artifacts</span><button class="awin-close" title="close">\u2715</button></div>
-    <div class="awin-tabs">${names.map((n, i) => `<button class="tab${i === 0 ? " active" : ""}" data-a="${n}">${n}</button>`).join("")}</div>
-    <pre class="awin-pre"></pre>`;
-  $("windows").appendChild(win);
-  const pre = win.querySelector(".awin-pre");
-  const show = (name) => {
-    pre.textContent = (artifacts || {})[name] || "";
-    win.querySelectorAll(".awin-tabs .tab").forEach((b) => b.classList.toggle("active", b.dataset.a === name));
-  };
-  win.querySelectorAll(".awin-tabs .tab").forEach((b) => b.addEventListener("click", () => show(b.dataset.a)));
-  show(names[0] || "");
-  win.querySelector(".awin-close").addEventListener("click", () => win.remove());
-  makeDraggable(win);
-}
-
-function openCoverageWindow(cov) {
-  const winId = "awin-coverage";
-  if ($(winId)) $(winId).remove();
-  const rows = ((cov && cov.matrix) || []).map((r) =>
-    `<div class="awin-row"><span>${r.element}</span><span class="${r.covered ? "ok" : "warn"}">${r.covered ? "covered" : "\u2014"}</span></div>`).join("");
-  const win = document.createElement("div");
-  win.className = "awin";
-  win.id = winId;
-  win.style.left = "80px";
-  win.style.top = "80px";
-  win.innerHTML = `
-    <div class="awin-head"><span>Coverage ${(cov && cov.covered) || 0}/${(cov && cov.total) || 0}</span><button class="awin-close" title="close">\u2715</button></div>
-    <div class="awin-body">${rows || "<div class='muted'>no elements</div>"}</div>`;
-  $("windows").appendChild(win);
-  win.querySelector(".awin-close").addEventListener("click", () => win.remove());
-  makeDraggable(win);
-}
-
-function openAspectWindow(aspect) {
-  if (!aspect) return;
-  const winId = "awin-" + aspect;
-  if ($(winId)) return;
-  const offset = document.querySelectorAll("#windows .awin").length * 26;
-  const win = document.createElement("div");
-  win.className = "awin";
-  win.id = winId;
-  win.style.left = (16 + offset) + "px";
-  win.style.top = (16 + offset) + "px";
-  win.innerHTML = `
-    <div class="awin-head"><span>${aspect}</span>
-      <select class="awin-mode" title="view type"></select>
-      <button class="awin-min" title="minimize">\u2013</button>
-      <button class="awin-dl" title="export this view as SVG">\u2913</button>
-      <button class="awin-close" title="close">\u2715</button></div>
-    <div class="awin-body"></div>
-    <div class="awin-add">
-      <input type="text" placeholder="name" />
-      <select></select>
-      <button class="secondary">Add</button>
-    </div>`;
-  $("windows").appendChild(win);
-  const sel = win.querySelector(".awin-add select");
-  (ASPECT_TYPES[aspect] || []).forEach((t) => {
-    const opt = document.createElement("option");
-    opt.value = t; opt.textContent = t;
-    sel.appendChild(opt);
-  });
-  const modeSel = win.querySelector(".awin-mode");
-  (ASPECT_MODES[aspect] || ["graph"]).forEach((m) => {
-    const opt = document.createElement("option");
-    opt.value = m;
-    opt.textContent = m;
-    modeSel.appendChild(opt);
-  });
-  modeSel.value = state.awinMode[aspect] || ASPECT_DEFAULT_MODE[aspect] || "graph";
-  modeSel.addEventListener("change", () => {
-    state.awinMode[aspect] = modeSel.value;
-    renderAspectWindow(aspect);
-  });
-  win.querySelector(".awin-close").addEventListener("click", () => win.remove());
-  win.querySelector(".awin-min").addEventListener("click", () => win.classList.toggle("min"));
-  win.querySelector(".awin-dl").addEventListener("click", () => exportAspectSvg(aspect));
-  state.lastAwin = aspect;
-  win.querySelector(".awin-add button").addEventListener("click", () => addAspectElement(aspect));
-  makeDraggable(win);
-  renderAspectWindow(aspect);
 }
 
 async function exportDocumentation() {
@@ -3471,15 +3544,6 @@ function buildAspectChips() {
   // The aspect chips became the canvas view sub-tabs (C4 + one per aspect): an
   // aspect is a view of the model, not a layer stacked on the C4 canvas.
   syncViewTabs();
-  const wa = $("win_aspect");
-  if (wa) {
-    wa.innerHTML = "";
-    Object.keys(ASPECT_TYPES).forEach((aspect) => {
-      const opt = document.createElement("option");
-      opt.value = aspect; opt.textContent = aspect;
-      wa.appendChild(opt);
-    });
-  }
 }
 
 function toggleAspect(aspect) {
@@ -3499,7 +3563,71 @@ function applyMetamodel(mm) {
   }
 }
 
+function renderProblems(validation, violations) {
+  const summary = $("prob-summary");
+  const list = $("prob-list");
+  if (!summary || !list) return;
+  if (!validation) {
+    summary.textContent = "no checks yet — press Check";
+    list.innerHTML = "";
+    return;
+  }
+  const errors = validation.errors || [];
+  const warnings = validation.warnings || [];
+  const viol = violations || [];
+  summary.textContent = (errors.length + viol.length)
+    ? `problems: ${errors.length} error(s) · ${warnings.length} warning(s) · ${viol.length} constraint violation(s)`
+    : `no problems: model valid${warnings.length ? ` (${warnings.length} warning(s))` : ""}`;
+  list.innerHTML = "";
+  const add = (cls, text) => {
+    const row = document.createElement("div");
+    row.className = "prob-item " + cls;
+    row.textContent = text;
+    list.appendChild(row);
+  };
+  errors.forEach((e) => add("err", "✕ " + e));
+  viol.forEach((v) => add("err", "· " + (v.message || JSON.stringify(v))));
+  warnings.forEach((w) => add("warn", "! " + w));
+}
+
+// UX-2 quick-fix: the deterministic repairs for the current findings. A forbidden
+// edge can be removed; anything else is left to the agent (Validation → review).
+function problemFixOps() {
+  const graph = state.fullGraph || state.graph;
+  if (!graph) return [];
+  const typeOf = new Map((graph.nodes || []).map((n) => [n.id, n.type]));
+  const ops = [];
+  (state.problemViolations || []).forEach((v) => {
+    const c = v && v.constraint;
+    if (!c || c.kind !== "forbid_edge") return;
+    (graph.edges || []).forEach((e) => {
+      if (e.type !== c.edge_type) return;
+      if (c.from && typeOf.get(e.source) !== c.from) return;
+      if (c.to && typeOf.get(e.target) !== c.to) return;
+      ops.push({ op: "remove_edge", source: e.source, target: e.target, type: e.type });
+    });
+  });
+  const seen = new Set();
+  return ops.filter((o) => {
+    const k = `${o.source}|${o.target}|${o.type}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+async function fixProblems() {
+  const ops = problemFixOps();
+  if (!ops.length) { setStatus("no automatic fix for these problems", "error"); return; }
+  await applyCanvasEdit(ops);   // the fix goes through the edit gate
+  await valCheck();             // re-check so the Problems list reflects the fix
+}
+
 function renderValidation(v) {
+  state.validation = v || null;
+  if (!v) state.problemViolations = [];
+  updateStatusBar();
+  renderProblems(state.validation, state.problemViolations);
   const el = $("validation");
   if (!v) { el.innerHTML = ""; return; }
   const parts = [];
@@ -3523,6 +3651,10 @@ function setGraph(graph) {
   state.focus = null;
   state.selected = null;
   state.treeSel = null;
+  state.validation = null;   // a new model invalidates the previous validation
+  state.modelHash = null;    // and any hash from a previous reconstruction
+  state.problemViolations = [];
+  renderProblems(null, []);
   buildTree();
   persistUi();
   render();
@@ -3729,7 +3861,13 @@ function drawPane(svg, wrap, emptyEl, aspectsSet, view) {
   if (!topId || !byId.has(topId)) topId = focusId;
   const maxDepth = topDepth + up + down;
   let visNodes = [];
-  if (levelView) {
+  // Аспектная подзакладка — плоский вид: в ней показывается ВЕСЬ аспект.
+  // Фильтр по уровням C4 рассчитан на иерархию и на аспектном наборе оставлял
+  // один-два элемента (процессы и данные «не находились»).
+  const flatView = state.view && state.view !== "c4";
+  if (flatView) {
+    visNodes = [...byId.values()].filter((n) => matchMode(n) && matchAspect(n));
+  } else if (levelView) {
     // Ф2.13: one whole C4 level, wrapped into rows of six
     const wanted = Number(levelRaw);
     visNodes = [...byId.values()].filter((n) => (absDepth.get(n.id) || 0) === wanted
@@ -4207,6 +4345,9 @@ function drawPane(svg, wrap, emptyEl, aspectsSet, view) {
 }
 
 function render() {
+  updateStatusBar();
+  renderSplit();
+  renderSeqFilters(state.view);
   const crumb = $("breadcrumb");
   crumb.innerHTML = "";
   const empty = $("empty");
@@ -4218,6 +4359,8 @@ function render() {
     empty.style.display = "flex";
     return;
   }
+  // keep the inline view-type switcher in sync with the active view/lens
+  buildModeTabs();
   if (state.lens) {
     renderLensBar();
     drawLens(state.lens);
@@ -4228,6 +4371,22 @@ function render() {
   // the selected C4 entity, never a mix on the C4 canvas (Ф2: the graph is the
   // internal structure, the architect works with C4 and the aspect views).
   if (state.view !== "c4") {
+    // inline view-type switch: a specialized notation replaces the graph in the canvas
+    const mode = canvasModeFor(state.view);
+    if (mode && mode !== "graph") {
+      // the notation works on the whole model (like the aspect window): a call
+      // edge may live on components that the aspect filter would drop
+      const full = state.fullGraph || state.graph;
+      const aspectNodes = ((full && full.nodes) || []).filter((n) => aspectOf(n) === state.view);
+      if (!aspectNodes.length) {
+        $("canvas").innerHTML = "";
+        empty.textContent = `no ${state.view} elements for the ${mode} view.`;
+        empty.style.display = "flex";
+        return;
+      }
+      drawCanvasNotation(state.view, mode, full, aspectNodes, empty);
+      return;
+    }
     graph = aspectScopeGraph(graph, state.view, state.treeSel);
     if (!graph.nodes.length) {
       // an empty aspect view must clear the canvas: leaving the previous render
@@ -4241,6 +4400,9 @@ function render() {
       return;
     }
   }
+  // the graph view uses the layered camera and must not keep a fitted viewBox
+  const cvs = $("canvas");
+  if (cvs) { cvs.removeAttribute("viewBox"); cvs.removeAttribute("preserveAspectRatio"); }
   const view = computeView(graph);
   state.byId = view.byId;
   state.kids = view.kids;
@@ -4265,6 +4427,212 @@ const VIEW_LABELS = { c4: "C4", process: "Processes", data: "Data", behavior: "S
                       interface: "Interfaces", deployment: "Deployment", access: "Access",
                       quality: "Quality", aggregation: "Aggregation", crosscutting: "Crosscutting" };
 
+// Inline view-type switcher for the aspect sub-tabs: `graph` is the default (the
+// aspect's elements as a C4-style graph, as before), the specialized notations
+// render the aspect diagram right in the canvas. That makes `sequence` (Ф2.10)
+// reachable from the sub-tab instead of only from the aspect window/lens.
+// Derived from ASPECT_MODES so the notation list has a single source of truth;
+// the canvas is graph-first and skips the `c4` notation (that is the C4 sub-tab).
+const CANVAS_MODES = Object.fromEntries(
+  Object.entries(ASPECT_MODES)
+    .filter(([aspect, modes]) => aspect !== "structure" && modes.some((m) => m !== "graph"))
+    .map(([aspect, modes]) => [aspect, ["graph", ...modes.filter((m) => m !== "graph" && m !== "c4")]]),
+);
+const CANVAS_MODE_LABELS = { graph: "Graph", api: "API", sequence: "Sequence", bpmn: "BPMN",
+                             er: "ER", state: "States", tree: "Tree", table: "Table" };
+
+function canvasModesFor(aspect) { return CANVAS_MODES[aspect] || []; }
+
+function canvasModeFor(aspect) {
+  const modes = canvasModesFor(aspect);
+  const chosen = state.canvasMode && state.canvasMode[aspect];
+  return modes.includes(chosen) ? chosen : (modes[0] || "graph");
+}
+
+// the notation a view falls back to outside the canvas sub-tab (the aspect lens
+// and the export want the aspect's natural diagram, not the generic graph)
+function preferredModeFor(aspect) {
+  const chosen = state.canvasMode && state.canvasMode[aspect];
+  const modes = ASPECT_MODES[aspect] || ["graph"];
+  if (chosen && modes.includes(chosen)) return chosen;
+  const def = ASPECT_DEFAULT_MODE[aspect];
+  return modes.includes(def) ? def : "graph";
+}
+
+function buildModeTabs() {
+  const bar = $("mode-tabs");
+  if (!bar) return;
+  // the lens draws its own notation and a fitted canvas: no inline switcher there
+  const modes = state.lens ? [] : canvasModesFor(state.view);
+  if (state.view === "c4" || modes.length < 2) {
+    // render() runs per animation frame while dragging: only touch the DOM on change
+    if (bar.dataset.signature !== "hidden") {
+      bar.dataset.signature = "hidden";
+      bar.classList.add("hidden");
+      bar.innerHTML = "";
+    }
+    return;
+  }
+  const current = canvasModeFor(state.view);
+  const signature = `${state.view}|${current}|${state.lens || ""}|${modes.join(",")}`;
+  if (bar.dataset.signature === signature) return;
+  bar.dataset.signature = signature;
+  bar.innerHTML = "";
+  modes.forEach((m) => {
+    const btn = document.createElement("button");
+    btn.className = "mtab" + (m === current ? " active" : "");
+    btn.dataset.mode = m;
+    btn.textContent = CANVAS_MODE_LABELS[m] || m;
+    btn.title = m === "graph" ? "the aspect's elements as a graph" : `the ${m} notation of the aspect`;
+    btn.addEventListener("click", () => setCanvasMode(state.view, m));
+    bar.appendChild(btn);
+  });
+  bar.classList.remove("hidden");
+}
+
+function setCanvasMode(aspect, mode) {
+  if (!canvasModesFor(aspect).includes(mode)) return;
+  state.canvasMode = state.canvasMode || {};
+  state.canvasMode[aspect] = mode;
+  render();
+  persistUi();
+}
+
+// Render a specialized aspect notation (api/er/state/bpmn/sequence/tree/table)
+// directly into the canvas, fitted like the aspect lens does.
+function drawCanvasNotation(aspect, mode, graph, nodes, emptyEl) {
+  const svg = $("canvas");
+  svg.innerHTML = "";
+  try { renderFittedDiagram(svg, aspect, mode, graph, nodes); }
+  catch (e) {
+    if (emptyEl) { emptyEl.textContent = `cannot render the ${mode} view: ${e.message}`; emptyEl.style.display = "flex"; }
+    return;
+  }
+  if (emptyEl) emptyEl.style.display = "none";
+}
+
+// UX-3 (docs/UI_REDESIGN_V2.md): a second canvas pane shows another aspect side by
+// side — the main interface replaces the floating aspect windows. The second pane
+// is a fitted, non-interactive notation of the whole chosen aspect.
+function renderSplit() {
+  const wrap = $("pane-b-wrap");
+  if (!wrap) return;
+  if (!state.split) { wrap.classList.add("hidden"); return; }
+  wrap.classList.remove("hidden");
+  const graph = state.fullGraph || state.graph;
+  const sel = $("split-aspect");
+  const aspect = state.splitView || (sel && sel.value) || "structure";
+  if (sel && sel.value !== aspect) sel.value = aspect;
+  const modes = canvasModesFor(aspect);
+  const want = modes.length ? modes : ["graph"];
+  const mode = canvasModeFor(aspect);
+  const modeSel = $("split-mode");
+  if (modeSel && modeSel.dataset.aspect !== aspect) {
+    modeSel.dataset.aspect = aspect;
+    modeSel.innerHTML = "";
+    want.forEach((m) => {
+      const o = document.createElement("option");
+      o.value = m; o.textContent = CANVAS_MODE_LABELS[m] || m;
+      modeSel.appendChild(o);
+    });
+  }
+  if (modeSel) modeSel.value = mode;
+  const svg = $("canvas-b");
+  const empty = $("pane-b-empty");
+  const nodes = ((graph && graph.nodes) || []).filter((n) => aspectOf(n) === aspect);
+  const sig = `${aspect}|${mode}|${state.modelName || ""}|${nodes.length}`;
+  if (sig === state._splitSig) return;
+  state._splitSig = sig;
+  if (!graph || !nodes.length) {
+    svg.innerHTML = "";
+    if (empty) { empty.textContent = graph ? `no ${aspect} elements` : "load a model"; empty.style.display = "flex"; }
+    return;
+  }
+  if (empty) empty.style.display = "none";
+  try { renderNotationInto(svg, aspect, mode, graph, nodes); }
+  catch (e) { svg.innerHTML = ""; if (empty) { empty.textContent = `cannot render ${aspect}: ${e.message}`; empty.style.display = "flex"; } }
+}
+
+// UX-3: the sequence participant filter for the active canvas aspect view.
+function renderSeqFilters(aspect) {
+  const bar = $("seq-filters");
+  if (!bar) return;
+  const show = !state.lens && state.view === aspect && canvasModeFor(aspect) === "sequence";
+  if (!show) {
+    if (!bar.classList.contains("hidden")) { bar.classList.add("hidden"); bar.innerHTML = ""; }
+    state._seqSig = null;
+    return;
+  }
+  const graph = state.fullGraph || state.graph;
+  const sig = `seq|${aspect}|${graph && graph.nodes ? graph.nodes.length : 0}`;
+  if (state._seqSig === sig) return;
+  state._seqSig = sig;
+  bar.classList.remove("hidden");
+  bar.innerHTML = "";
+  const { labels } = seqData(graph);
+  [["from", "from"], ["to", "to"]].forEach(([key, title]) => {
+    const sel = document.createElement("select");
+    sel.id = "seq-" + key;
+    sel.className = "mini";
+    sel.title = `sequence: ${title} participant`;
+    const any = document.createElement("option");
+    any.value = ""; any.textContent = `${title}: any`;
+    sel.appendChild(any);
+    [...labels.entries()]
+      .sort((a, b) => String(a[1]).localeCompare(String(b[1])))
+      .forEach(([id, name]) => {
+        const option = document.createElement("option");
+        option.value = id; option.textContent = String(name).slice(0, 18);
+        sel.appendChild(option);
+      });
+    sel.value = (state.awinSeq[aspect] && state.awinSeq[aspect][key]) || "";
+    sel.addEventListener("change", () => {
+      const pair = state.awinSeq[aspect] || { from: "", to: "" };
+      pair[key] = sel.value;
+      state.awinSeq[aspect] = pair;
+      render();
+    });
+    bar.appendChild(sel);
+  });
+}
+
+function wireSplit() {
+  const sel = $("split-aspect");
+  if (sel && !sel.options.length) {
+    Object.keys(ASPECT_TYPES).forEach((a) => {
+      const o = document.createElement("option");
+      o.value = a; o.textContent = a;
+      sel.appendChild(o);
+    });
+  }
+  if ($("split-toggle")) $("split-toggle").addEventListener("click", () => {
+    state.split = !state.split;
+    $("split-toggle").classList.toggle("active", state.split);
+    if (state.split && !state.splitView) {
+      const g = state.fullGraph || state.graph;
+      const withEls = Object.keys(ASPECT_TYPES).filter((a) => ((g && g.nodes) || []).some((n) => aspectOf(n) === a));
+      state.splitView = withEls.find((a) => a !== state.view) || withEls[0] || "structure";
+    }
+    state._splitSig = null;
+    renderSplit();
+    setStatus(state.split ? `split: ${state.splitView}` : "split off", "ok");
+  });
+  if (sel) sel.addEventListener("change", () => { state.splitView = sel.value; state._splitSig = null; renderSplit(); persistUi(); });
+  if ($("split-mode")) $("split-mode").addEventListener("change", () => {
+    state.canvasMode[state.splitView] = $("split-mode").value;
+    state._splitSig = null;
+    renderSplit();
+    persistUi();
+  });
+  if ($("split-close")) $("split-close").addEventListener("click", () => {
+    state.split = false;
+    if ($("split-toggle")) $("split-toggle").classList.remove("active");
+    wrapHide();
+    setStatus("split off", "ok");
+  });
+  function wrapHide() { const w = $("pane-b-wrap"); if (w) w.classList.add("hidden"); }
+}
+
 function buildViewTabs() {
   const bar = $("canvas-tabs");
   if (!bar) return;
@@ -4285,6 +4653,7 @@ function buildViewTabs() {
     bar.insertBefore(btn, anchor);
   });
   if (!VIEW_TABS.includes(state.view)) state.view = "c4";
+  buildModeTabs();
 }
 
 function syncViewTabs() {
@@ -4552,8 +4921,7 @@ function wirePanelResize() {
     const startW = sidebar.getBoundingClientRect().width;
     const next = Math.max(240, Math.min(760, startW + delta));
     sidebar.style.width = `${next}px`;
-    document.querySelector("main.layout").style.gridTemplateColumns =
-      `${next}px 1fr${document.querySelector("main.layout").classList.contains("inspector-open") ? " 340px" : ""}`;
+    syncGridColumns();
   }, "x");
   const tree = $("c4-tree");
   drag($("tree-resize"), (delta) => {

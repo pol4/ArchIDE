@@ -99,8 +99,10 @@ ArchIDE проверяет её непротиворечивость, а код�
 | [`docs/ARCHITECT_GUIDE_UI.md`](docs/ARCHITECT_GUIDE_UI.md) | то же только через UI, со скриншотами · [EN](docs/ARCHITECT_GUIDE_UI.en.md) |
 | [`docs/RECONSTRUCTION_GUIDE.md`](docs/RECONSTRUCTION_GUIDE.md) | разбор полного прогона реального проекта по всем аспектам · [EN](docs/RECONSTRUCTION_GUIDE.en.md) |
 | [`docs/UI_REDESIGN.md`](docs/UI_REDESIGN.md) | предложение по редизайну интерфейса |
+| [`docs/UI_REDESIGN_V2.md`](docs/UI_REDESIGN_V2.md) | **IDE-каркас**: лента разделов + статус-бар (UX-1) и план дальнейшего редизайна |
 | [`docs/PLATFORM_MIGRATION_PLAN.md`](docs/PLATFORM_MIGRATION_PLAN.md) | план доработок и развёртывания на платформе farm (онбординг тенанта) |
 | [`docs/EXAMPLE_GUIDE.md`](docs/EXAMPLE_GUIDE.md) | **пример ApprovalHub**: все уровни C4 и все аспекты — разбор синтеза и реконструкции |
+| [`docs/LOAD_MODEL_GUIDE.md`](docs/LOAD_MODEL_GUIDE.md) | **сценарий загрузки модели**: пошагово со скриншотами (Projects → `model name` → Load) |
 | [`docs/COMPARISON_MLSCAN.md`](docs/COMPARISON_MLSCAN.md) | **сверка на реальном проекте**: реконструкция MLScan против её архитектурной документации (покрытие 96 %) |
 
 ## Скриншоты
@@ -221,6 +223,7 @@ docs/                архитектурные документы (см. «До
   ARCHITECT_GUIDE.md      гайд архитектора (репозиторий / с нуля, API) + .en.md
   ARCHITECT_GUIDE_UI.md   сценарии в UI со скриншотами + .en.md
   RECONSTRUCTION_GUIDE.md разбор полного прогона реального проекта + .en.md
+  LOAD_MODEL_GUIDE.md сценарий загрузки модели (пошагово со скриншотами)
   UI_REDESIGN.md     предложение по редизайну интерфейса
   screens/           скриншоты UI (гайды архитектора)
 tests/               сквозные тесты (API + браузер) + оркестратор run_e2e.sh

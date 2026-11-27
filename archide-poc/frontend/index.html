@@ -22,9 +22,16 @@
   </header>
 
   <main class="layout">
+    <nav id="rail" class="rail" aria-label="workspace sections">
+      <button type="button" data-rail="graph" title="model &amp; view panels" aria-label="model and view">▤</button>
+      <button type="button" data-rail="build" title="generate &amp; acceptance panels" aria-label="build and acceptance">🛠</button>
+      <button type="button" data-rail="report" title="report: validation, metrics, conformance, acceptance" aria-label="report">📊</button>
+      <button type="button" data-rail="setup" title="setup: repository, LLM, context, storage" aria-label="setup">⚙</button>
+      <button type="button" data-rail="agent" title="agent chat" aria-label="agent">💬</button>
+    </nav>
     <aside class="sidebar">
       <div id="sidebar-resize" class="resize-x" title="drag to resize the panels"></div>
-      <section class="panel">
+      <section class="panel" data-section="graph">
         <h2>5 · View (slice)</h2>
         <div class="log">Bounded neighborhood of a node (ancestors/descendants). Select a node on the canvas and press <b>Focus</b>, or type a scope id.</div>
         <label class="field">
@@ -52,7 +59,7 @@
         <div id="view-info" class="log"></div>
       </section>
 
-      <section class="panel">
+      <section class="panel" data-section="build">
         <h2>8 · Generate</h2>
         <label class="field">
           <span>Model name</span>
@@ -63,7 +70,7 @@
         <div id="gen-info" class="log"></div>
       </section>
 
-      <section class="panel" id="arch-panel">
+      <section class="panel" id="arch-panel" data-section="build">
         <h2>9 · Architect scenario</h2>
         <label class="field">
           <span>Model</span>
@@ -146,6 +153,7 @@
           <button id="layout-reset" class="mini" title="forget the saved arrangement">↺</button>
         </span>
       </div>
+      <div id="mode-tabs" class="mode-tabs hidden"></div>
       <div class="graph-toolbar">
         <div id="breadcrumb" class="breadcrumb"></div>
         <div class="source-filter">
@@ -181,8 +189,7 @@
       </div>
       <div class="edit-toolbar">
         <button id="add-node" class="mini" title="add a node to the current level">＋</button>
-        <select id="win_aspect" class="mini wide" title="aspect window"></select>
-        <button id="win-open" class="mini" title="open an aspect window">⧉</button>
+        <button id="split-toggle" class="mini" title="show a second aspect pane (split view)">⫽ split</button>
       </div>
       <div id="lens-bar" class="lens-bar hidden">
         <span id="lens-aspect" class="chip"></span>
@@ -210,7 +217,16 @@
             <button id="pop-cancel" class="secondary">Cancel</button>
           </div>
         </div>
-        <div id="windows" class="windows"></div>
+        <div id="seq-filters" class="seq-filters hidden"></div>
+      </div>
+      <div id="pane-b-wrap" class="canvas-wrap pane-b hidden">
+        <div class="pane-b-bar">
+          <select id="split-aspect" class="mini" title="second aspect"></select>
+          <select id="split-mode" class="mini" title="view type of the second aspect"></select>
+          <button id="split-close" class="mini" title="close the second pane">✕</button>
+        </div>
+        <svg id="canvas-b" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div id="pane-b-empty" class="empty">—</div>
       </div>
       </div>
       <div id="validation" class="validation"></div>
@@ -262,6 +278,9 @@
         <button id="btab-agent" class="tab">Agent</button>
         <button id="btab-projects" class="tab active">Projects</button>
         <button id="btab-validation" class="tab">Validation</button>
+        <button id="btab-problems" class="tab">Problems</button>
+        <button id="btab-diff" class="tab">Diff</button>
+        <button id="btab-trace" class="tab">Trace</button>
       </div>
       <span id="drawer-status" class="status idle">Idle</span>
       <button id="drawer-toggle" class="mini" title="collapse / expand">▾</button>
@@ -330,6 +349,39 @@
         <pre id="val-history" class="log"></pre>
       </div>
 
+      <div id="bpane-problems" class="bottom-pane hidden">
+        <div class="row">
+          <button id="prob-check" class="secondary" title="formal validation + constraints">Check</button>
+          <button id="prob-fix" class="secondary" title="apply the deterministic fixes through the gate (Alt+Enter)">Fix</button>
+          <button id="prob-goto-validation" class="secondary" title="open the detailed Validation surface">Details…</button>
+        </div>
+        <div id="prob-summary" class="log">no checks yet — press Check</div>
+        <div id="prob-list" class="prob-list"></div>
+      </div>
+
+      <div id="bpane-diff" class="bottom-pane hidden">
+        <div class="row">
+          <input id="diff-target" type="text" placeholder="target model" />
+          <input id="diff-result" type="text" placeholder="result model" />
+          <input id="diff-scope" type="text" placeholder="scope (optional)" />
+          <button id="diff-run" class="secondary" title="acceptance: diff the target model against the result model">Run acceptance</button>
+        </div>
+        <div id="diff-summary" class="log">no diff yet — pick a target and a result model, then Run</div>
+        <div id="diff-list" class="prob-list"></div>
+      </div>
+
+      <div id="bpane-trace" class="bottom-pane hidden">
+        <div class="row">
+          <button id="trace-refresh" class="secondary" title="reload the dialogue, feedback and gateway audit">Refresh</button>
+          <span class="muted">dialogue · feedback · gateway audit</span>
+        </div>
+        <div class="trace-grid">
+          <div class="trace-col"><h3>Dialogues</h3><div id="trace-dialogues" class="log"></div></div>
+          <div class="trace-col"><h3>Feedback</h3><div id="trace-feedback" class="log"></div></div>
+          <div class="trace-col"><h3>Gateway audit</h3><div id="trace-audit" class="log"></div></div>
+        </div>
+      </div>
+
       <div id="bpane-projects" class="bottom-pane">
         <div class="row">
           <select id="bp_project" class="mini" title="projects"></select>
@@ -355,6 +407,8 @@
       </div>
     </div>
   </div>
+
+    <div id="statusbar" class="statusbar" aria-label="model status"></div>
   </main>
 
   <div id="setup-modal" class="modal hidden">
