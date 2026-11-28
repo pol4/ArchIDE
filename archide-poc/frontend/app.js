@@ -144,7 +144,7 @@ const state = {
   canvasMode: {},
   layout: { mode: "", layout: "", positions: {} }, layoutModel: null, layoutTimer: null,
   ragHits: [], promptHistory: [], promptIndex: 0, pendingDoc: null, modelName: null,
-  railFocus: null, modelHash: null, validation: null, problemViolations: [], diff: null, _sbSig: null,
+  workspace: "study", modelHash: null, validation: null, problemViolations: [], diff: null, _sbSig: null,
 };
 
 async function api(path, options) {
@@ -251,45 +251,44 @@ function syncGridColumns() {
     return;
   }
   const insp = layout.classList.contains("inspector-open") ? " 340px" : "";
-  layout.style.gridTemplateColumns = `44px ${sb.style.width} 1fr${insp}`;
+  layout.style.gridTemplateColumns = `${sb.style.width} 1fr${insp}`;
 }
 
-// UX-1: the activity rail focuses the sidebar on a workspace section; report,
-// setup and agent reuse the existing surfaces (no feature is duplicated).
-function setRailFocus(section) {
-  const layout = document.querySelector("main.layout");
-  const sb = document.querySelector("aside.sidebar");
-  if (!sb) return;
-  // a hidden sidebar has no focused section: the first click must reopen it
-  const shown = !!(layout && !layout.classList.contains("sidebar-hidden"));
-  const next = (state.railFocus === section && shown) ? null : section;
-  state.railFocus = next;
-  sb.classList.toggle("focus-graph", next === "graph");
-  sb.classList.toggle("focus-build", next === "build");
-  if (next && layout) {
-    layout.classList.remove("sidebar-hidden");
-    state.sidebarHidden = false;
-    syncGridColumns();
-  }
-  document.querySelectorAll("#rail [data-rail]").forEach((b) => {
-    b.classList.toggle("active", b.dataset.rail === next);
+// UX-A: the workspace switcher is the top-level axis (Reconstruct · Study ·
+// Design · Edit). The context panel (left) shows only the panels of the current
+// workspace — the legacy panels leave the default view.
+const WS_SECTIONS = {
+  reconstruct: [],
+  study: ["graph"],
+  design: ["build"],
+  edit: ["build"],
+};
+
+function applyWorkspace() {
+  const ws = state.workspace || "study";
+  document.querySelectorAll("#ws-tabs [data-ws]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.ws === ws);
   });
+  const allowed = WS_SECTIONS[ws] || [];
+  document.querySelectorAll("aside.sidebar [data-section]").forEach((el) => {
+    el.classList.toggle("ws-hidden", !allowed.includes(el.dataset.section));
+  });
+}
+
+function setWorkspace(ws) {
+  state.workspace = WS_SECTIONS[ws] ? ws : "study";
+  applyWorkspace();
   if (state.graph || state.fullGraph) render();
   persistUi();
 }
 
-function wireRail() {
-  const rail = $("rail");
-  if (!rail) return;
-  rail.querySelectorAll("[data-rail]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const section = btn.dataset.rail;
-      if (section === "report") { if ($("report-open")) $("report-open").click(); return; }
-      if (section === "setup") { if ($("setup-open")) $("setup-open").click(); return; }
-      if (section === "agent") { showBottom("agent"); return; }
-      setRailFocus(section);
-    });
+function wireWsTabs() {
+  const tabs = $("ws-tabs");
+  if (!tabs) return;
+  tabs.querySelectorAll("[data-ws]").forEach((btn) => {
+    btn.addEventListener("click", () => setWorkspace(btn.dataset.ws));
   });
+  applyWorkspace();
 }
 
 // ------------------------------------------------------------------ config
@@ -1100,6 +1099,7 @@ function persistUi() {
       open: !!(layout && layout.classList.contains("inspector-open")),
       theme: document.documentElement.dataset.theme || "dark",
       view: state.view || "c4",
+      workspace: state.workspace || "study",
       canvasMode: state.canvasMode || {},
       groupMode: state.groupMode || "containers",
       treeHidden: !!state.treeHidden,
@@ -1126,6 +1126,8 @@ async function restoreUi() {
   if (saved.theme === "light") document.documentElement.dataset.theme = "light";
   if (typeof saved.levelsUp === "number") state.levelsUp = saved.levelsUp;
   if (typeof saved.view === "string" && VIEW_TABS.includes(saved.view)) state.view = saved.view;
+  if (WS_SECTIONS[saved.workspace]) state.workspace = saved.workspace;
+  applyWorkspace();
   if (saved.canvasMode) state.canvasMode = saved.canvasMode;
   if (saved.groupMode === "deployment" || saved.groupMode === "containers") state.groupMode = saved.groupMode;
   if ($("group-mode")) $("group-mode").value = state.groupMode;
@@ -1356,13 +1358,6 @@ function wireLayout() {
   const layout = document.querySelector("main.layout");
   const setHidden = (hidden) => {
     if (layout) layout.classList.toggle("sidebar-hidden", hidden);
-    if (hidden) {
-      // a hidden sidebar has no focused section: the rail must not stay "active"
-      state.railFocus = null;
-      const sb = document.querySelector("aside.sidebar");
-      if (sb) sb.classList.remove("focus-graph", "focus-build");
-      document.querySelectorAll("#rail [data-rail]").forEach((b) => b.classList.remove("active"));
-    }
     syncGridColumns();
     state.sidebarHidden = hidden;
     // the canvas just changed size: re-fit so the graph stays centred and visible
@@ -1371,7 +1366,7 @@ function wireLayout() {
   };
   setHidden(true);   // the graph gets the whole screen by default
   if (layout) layout.dataset.wired = "1";
-  wireRail();
+  wireWsTabs();
   $("sidebar-toggle").addEventListener("click", () => {
     setHidden(!(layout && layout.classList.contains("sidebar-hidden")));
   });

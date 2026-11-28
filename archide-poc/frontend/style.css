@@ -55,20 +55,19 @@ body {
 
 .layout {
   display: grid;
-  /* UX-1: the activity rail is a permanent first column; the sidebar opens next to it */
-  grid-template-columns: 44px 340px 1fr;
-  grid-template-rows: 1fr auto auto;   /* row 1 = rail/panels/stage, row 2 = drawer, row 3 = status bar */
+  grid-template-columns: 340px 1fr;
+  grid-template-rows: 1fr auto auto;   /* row 1 = panels/stage, row 2 = context bar, row 3 = status bar */
   height: calc(100vh - 53px);
 }
 /* graph-first: panels are hidden by default and open on demand */
-.layout.sidebar-hidden { grid-template-columns: 44px 1fr; }   /* the rail stays, the stage keeps the width */
+.layout.sidebar-hidden { grid-template-columns: 1fr; }
 /* UI-2: element inspector as a right column (on demand) */
 .inspector {
   display: none; flex-direction: column; gap: 10px; padding: 12px;
   border-left: 1px solid var(--line); background: var(--panel); overflow: auto;
 }
-.layout.inspector-open { grid-template-columns: 44px 340px 1fr 340px; }
-.layout.sidebar-hidden.inspector-open { grid-template-columns: 44px 1fr 340px; }
+.layout.inspector-open { grid-template-columns: 340px 1fr 340px; }
+.layout.sidebar-hidden.inspector-open { grid-template-columns: 1fr 340px; }
 .layout.inspector-open .inspector { display: flex; }
 .side-tabs { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .side-tabs #insp-close { margin-left: auto; }
@@ -94,23 +93,17 @@ body {
 .layout.sidebar-hidden .sidebar { display: none; }
 .topbar-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 
-/* UX-1: the activity rail switches the left panels between workspace sections */
-.rail {
-  grid-column: 1; grid-row: 1;
-  display: flex; flex-direction: column; align-items: center; gap: 4px;
-  padding: 8px 0; border-right: 1px solid var(--line); background: var(--panel);
+/* UX-A: workspace switcher — the top-level axis (Reconstruct · Study · Design · Edit) */
+.ws-tabs { display: flex; gap: 2px; margin-left: 14px; }
+.ws-tabs button {
+  width: auto; padding: 4px 12px; font-size: 12px;
+  background: none; border: 1px solid transparent; border-radius: 7px;
+  color: var(--muted); cursor: pointer;
 }
-.rail button {
-  width: 32px; height: 32px; padding: 0; flex: none;
-  display: flex; align-items: center; justify-content: center;
-  background: none; border: 1px solid transparent; border-radius: 8px;
-  color: var(--muted); font-size: 15px; cursor: pointer;
-}
-.rail button:hover { color: var(--text); background: var(--panel-2); }
-.rail button.active { color: var(--text); background: var(--panel-2); border-color: var(--accent); }
-/* focusing a section hides the other panels until the focus is cleared */
-.sidebar.focus-graph [data-section]:not([data-section="graph"]) { display: none; }
-.sidebar.focus-build [data-section]:not([data-section="build"]) { display: none; }
+.ws-tabs button:hover { color: var(--text); background: var(--panel-2); }
+.ws-tabs button.active { color: var(--text); background: var(--panel-2); border-color: var(--accent); }
+/* the context panel only shows the panels of the current workspace */
+.sidebar [data-section].ws-hidden, .sidebar [data-section].hidden { display: none; }
 
 /* UX-1: the status bar is a permanent last grid row (row 3), spanning every column */
 .statusbar {

@@ -10,7 +10,12 @@
   <header class="topbar">
     <button id="sidebar-toggle" class="mini" title="show/hide the panels">☰</button>
     <div class="brand">ArchIDE <span class="tag">PoC</span></div>
-    <div class="subtitle">graph-first · aspects from the element</div>
+    <nav id="ws-tabs" class="ws-tabs" aria-label="workspace">
+      <button type="button" data-ws="reconstruct">Reconstruct</button>
+      <button type="button" data-ws="study">Study</button>
+      <button type="button" data-ws="design">Design</button>
+      <button type="button" data-ws="edit">Edit</button>
+    </nav>
     <div class="topbar-actions">
       <select id="project-select" class="mini" title="active project"></select>
       <button id="project-new" class="mini" title="create a project">＋ Project</button>
@@ -22,13 +27,6 @@
   </header>
 
   <main class="layout">
-    <nav id="rail" class="rail" aria-label="workspace sections">
-      <button type="button" data-rail="graph" title="model &amp; view panels" aria-label="model and view">▤</button>
-      <button type="button" data-rail="build" title="generate &amp; acceptance panels" aria-label="build and acceptance">🛠</button>
-      <button type="button" data-rail="report" title="report: validation, metrics, conformance, acceptance" aria-label="report">📊</button>
-      <button type="button" data-rail="setup" title="setup: repository, LLM, context, storage" aria-label="setup">⚙</button>
-      <button type="button" data-rail="agent" title="agent chat" aria-label="agent">💬</button>
-    </nav>
     <aside class="sidebar">
       <div id="sidebar-resize" class="resize-x" title="drag to resize the panels"></div>
       <section class="panel" data-section="graph">

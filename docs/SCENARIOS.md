@@ -121,13 +121,12 @@
   **Плавающих аспект-окон больше нет** — всё в основном интерфейсе. Навигация (**Ф2.13**):
   селектор **уровня C4** показывает уровень целиком (L1–L4), а **поиск узла** по имени
   находит его, включает нужный аспект, выделяет и раскрывает уровень родителя.
-  **IDE-каркас** (`docs/UI_REDESIGN_V2.md`): слева — постоянная **лента разделов**
-  (`Graph · Build · Report · Setup · Agent`). Иконка раздела раскрывает левые панели,
-  **сфокусированные** на нём (повторный клик возвращает все панели), а `Report`/`Setup`/
-  `Agent` открывают уже существующие поверхности, ничего не дублируя. Внизу — **статус-бар**:
-  проект, модель (короткий хэш — после прогона), уровень, runner, агент (выбранный в
-  панели Projects), число узлов/рёбер и индикатор последней валидации. Раскладка и id
-  панелей при этом не меняются.
+  **Области работы** (`docs/UI_REDESIGN_V2.md`): верхний переключатель
+  **`Reconstruct · Study · Design · Edit`** — главная ось. Левая **контекстная панель**
+  показывает панели только текущей области (легаси-панели 5/8/9 больше не свалены по
+  умолчанию). Внизу — **статус-бар**: проект, модель (короткий хэш — после прогона),
+  уровень, runner, агент (выбранный в панели Projects), число узлов/рёбер и индикатор
+  последней валидации.
   **Problems** (нижняя панель) собирает результаты формальной проверки — ошибки
   валидации и нарушения ограничений — и ссылается на подробную вкладку Validation.
   Кнопка **Fix** (или **Alt+Enter**) применяет **детерминированные правки** (напр.
@@ -161,16 +160,14 @@
   `Ф2.12 the second pane opens and closes`, `Ф2.12 every aspect view exports as one SVG`,
   `Ф2.13 level jump shows one whole C4 level`, `Ф2.13 node search selects and reveals a node`,
   `C4(5) аспектная подзакладка показывает весь аспект, а не срез по уровням`,
-  `UX-1 the activity rail has the workspace sections`, `UX-1 a status bar is shown`,
-  `UX-1 the rail opens the sidebar focused on the model/view section`,
-  `UX-1 the rail switches to the build/acceptance section`,
-  `UX-1 clicking the active section again shows every panel`,
-  `UX-1 the rail opens Report, Setup and the Agent panel`,
+  `UX-A the workspace switcher has the four areas`, `UX-A a status bar is shown`,
+  `UX-A Study shows only the view panel`, `UX-A Design shows only the build panels`,
+  `UX-A switching back to Study re-filters the panel`,
+  `UX-A switching workspace re-filters the open panel`,
   `UX-1 the status bar shows the model counts`,
   `UX-1 the status bar shows the runner, the agent and validity`,
-  `UX-1 a section reopens after the sidebar was hidden`,
   `UX-1 a resized sidebar stays inside its column after collapsing`,
-  `UX-1 the status bar shows the run agent when one is chosen`,
+  `UX-A the status bar shows the run agent when one is chosen`,
   `UX-2 the console has a Problems tab`,
   `UX-2 Problems aggregates the formal check (errors + constraint violations)`,
   `UX-2 Problems links to the Validation tab`,

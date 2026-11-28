@@ -65,6 +65,14 @@ const openAgentPane = async (page) => {
   if (hidden) { await page.click('#btab-agent'); await sleep(300); }
 };
 
+// UX-A: switch the top-level workspace (Reconstruct · Study · Design · Edit) and
+// open the context panel, which now shows only that workspace's panels.
+const setWorkspace = async (page, ws) => {
+  await page.evaluate((w) => { const b = document.querySelector(`#ws-tabs [data-ws="${w}"]`); if (b) b.click(); }, ws);
+  await sleep(200);
+  await openSidebar(page);
+};
+
 // the model load/export controls moved into the project pane (UI-6)
 const loadModel = async (page, name) => {
   // the controls live in the project pane; come back to whatever pane was open
@@ -291,6 +299,7 @@ async function runViews(browser) {
   await openSidebar(page);
   await page.waitForFunction(() => document.querySelectorAll('#canvas > g > g').length > 0, { timeout: 15000 });
 
+  await setWorkspace(page, 'study');
   await page.$eval('#view_scope', (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }, 'component://app/svc');
   await page.select('#view_dir', 'down');
   await page.click('#view-apply');
@@ -559,6 +568,7 @@ async function runGenerate(browser) {
   await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
   await openSidebar(page);
 
+  await setWorkspace(page, 'design');
   await page.$eval('#gen_model', (el) => { el.value = 'genuitest'; });
   await page.click('#gen-run');
   await sleep(400);
@@ -665,6 +675,7 @@ async function runSliceView(browser) {
   await dblClickNode(page, 'c');     // drill into container
   await clickNode(page, 'a');        // select a component
   await sleep(200);
+  await setWorkspace(page, 'study');
   await page.click('#node-focus');
   await sleep(400);
   const info = await page.$eval('#view-info', (el) => el.textContent);
@@ -1142,6 +1153,7 @@ async function runArchitectPanel(browser) {
   ].filter((id) => !document.getElementById(id)));
   check('Ф8 the architect panel exposes every workflow operation', controls.length === 0, controls.join(','));
 
+  await setWorkspace(page, 'design');
   await page.$eval('#arch_model', (el) => { el.value = 'ap'; });
   await page.click('#arch-load');
   await sleep(400);
@@ -3075,6 +3087,7 @@ async function runExportImport(browser) {
   fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
   await page.$eval('#view_scope', (el) => { el.value = 'container://ei/c'; });
   await page.$eval('#view_dir', (el) => { el.value = 'down'; });
+  await setWorkspace(page, 'study');
   await page.$eval('#view_depth', (el) => { el.value = '0'; });
   await page.click('#view-apply');
   await sleep(400);
@@ -3134,85 +3147,38 @@ async function runShell(browser) {
   const expNodes = ((demo.graph || {}).nodes || []).length;
   const expEdges = ((demo.graph || {}).edges || []).length;
 
-  const rail = await page.evaluate(() => {
-    const el = document.getElementById('rail');
+  const ws = await page.evaluate(() => {
+    const el = document.getElementById('ws-tabs');
     return {
-      has: !!el,
-      visible: !!el && getComputedStyle(el).display !== 'none',
-      items: el ? [...el.querySelectorAll('[data-rail]')].map((b) => b.dataset.rail) : [],
+      has: !!el, visible: !!el && getComputedStyle(el).display !== 'none',
+      areas: el ? [...el.querySelectorAll('[data-ws]')].map((b) => b.dataset.ws) : [],
+      active: el && el.querySelector('button.active') ? el.querySelector('button.active').dataset.ws : null,
     };
   });
-  check('UX-1 the activity rail has the workspace sections',
-    rail.has && rail.visible && ['graph', 'build', 'report', 'setup', 'agent'].every((x) => rail.items.includes(x)),
-    JSON.stringify(rail));
+  check('UX-A the workspace switcher has the four areas',
+    ws.has && ws.visible && ['reconstruct', 'study', 'design', 'edit'].every((x) => ws.areas.includes(x)) && !!ws.active,
+    JSON.stringify(ws));
 
   const bar = await page.evaluate(() => {
     const el = document.getElementById('statusbar');
     return { has: !!el, visible: !!el && getComputedStyle(el).display !== 'none' };
   });
-  check('UX-1 a status bar is shown', bar.has && bar.visible, JSON.stringify(bar));
+  check('UX-A a status bar is shown', bar.has && bar.visible, JSON.stringify(bar));
 
-  // the rail opens the sidebar focused on the model/view section
-  await page.click('#rail [data-rail="graph"]');
-  await sleep(300);
-  const focusGraph = await page.evaluate(() => {
-    const sb = document.querySelector('aside.sidebar');
+  // the context panel shows only the current workspace's panels
+  const visPanels = () => page.evaluate(() => {
     const vis = (s) => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== 'none'; };
-    return {
-      hidden: document.querySelector('main.layout').classList.contains('sidebar-hidden'),
-      focus: sb ? sb.className : '',
-      graphPanel: vis('aside.sidebar [data-section="graph"]'),
-      buildPanel: vis('aside.sidebar [data-section="build"]'),
-    };
+    return { graph: vis('aside.sidebar [data-section="graph"]'), build: vis('aside.sidebar [data-section="build"]') };
   });
-  check('UX-1 the rail opens the sidebar focused on the model/view section',
-    !focusGraph.hidden && /focus-graph/.test(focusGraph.focus) && focusGraph.graphPanel && !focusGraph.buildPanel,
-    JSON.stringify(focusGraph));
-
-  // switching to the build/acceptance section
-  await page.click('#rail [data-rail="build"]');
-  await sleep(300);
-  const focusBuild = await page.evaluate(() => {
-    const sb = document.querySelector('aside.sidebar');
-    const vis = (s) => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== 'none'; };
-    return { focus: sb ? sb.className : '', graphPanel: vis('aside.sidebar [data-section="graph"]'),
-             buildPanel: vis('aside.sidebar [data-section="build"]') };
-  });
-  check('UX-1 the rail switches to the build/acceptance section',
-    /focus-build/.test(focusBuild.focus) && focusBuild.buildPanel && !focusBuild.graphPanel, JSON.stringify(focusBuild));
-
-  // clicking the active section again shows every panel (no destructive filtering)
-  await page.click('#rail [data-rail="build"]');
-  await sleep(300);
-  const allPanels = await page.evaluate(() => {
-    const vis = (s) => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== 'none'; };
-    return { focus: document.querySelector('aside.sidebar').className,
-             graphPanel: vis('aside.sidebar [data-section="graph"]'),
-             buildPanel: vis('aside.sidebar [data-section="build"]') };
-  });
-  check('UX-1 clicking the active section again shows every panel',
-    !/focus-/.test(allPanels.focus) && allPanels.graphPanel && allPanels.buildPanel, JSON.stringify(allPanels));
-
-  // rail actions reuse the existing surfaces: report, setup, agent
-  await page.click('#rail [data-rail="report"]');
-  await sleep(300);
-  const reportOpen = await page.evaluate(() => !document.getElementById('report-modal').classList.contains('hidden'));
-  await page.click('#report-close');
-  await sleep(200);
-  await page.click('#rail [data-rail="setup"]');
-  await sleep(300);
-  const setupOpen = await page.evaluate(() => !document.getElementById('setup-modal').classList.contains('hidden'));
-  await page.click('#setup-close');
-  await sleep(200);
-  await page.click('#rail [data-rail="agent"]');
-  await sleep(300);
-  const agentOpen = await page.evaluate(() => ({
-    pane: !document.getElementById('bpane-agent').classList.contains('hidden'),
-    tab: document.getElementById('btab-agent').classList.contains('active'),
-  }));
-  check('UX-1 the rail opens Report, Setup and the Agent panel',
-    reportOpen && setupOpen && agentOpen.pane && agentOpen.tab,
-    `report=${reportOpen} setup=${setupOpen} agent=${JSON.stringify(agentOpen)}`);
+  await setWorkspace(page, 'study');
+  let panels = await visPanels();
+  check('UX-A Study shows only the view panel', panels.graph && !panels.build, JSON.stringify(panels));
+  await setWorkspace(page, 'design');
+  panels = await visPanels();
+  check('UX-A Design shows only the build panels', panels.build && !panels.graph, JSON.stringify(panels));
+  await setWorkspace(page, 'study');
+  panels = await visPanels();
+  check('UX-A switching back to Study re-filters the panel', panels.graph && !panels.build, JSON.stringify(panels));
 
   // the status bar reflects the model: counts, runner/agent and validity
   const sb = await page.evaluate(() => {
@@ -3227,23 +3193,10 @@ async function runShell(browser) {
     /docker|local/.test(sb.runner) && String(sb.agent).trim().length > 0 && /ok|valid/i.test(sb.validation),
     JSON.stringify(sb));
 
-  // a hidden sidebar clears the focused section: the first click on the section
-  // must reopen it instead of only clearing an invisible focus
-  await page.click('#rail [data-rail="graph"]');
-  await sleep(250);
-  await page.click('#sidebar-toggle');
-  await sleep(250);
-  const wasHidden = await page.evaluate(() => document.querySelector('main.layout').classList.contains('sidebar-hidden'));
-  await page.click('#rail [data-rail="graph"]');
-  await sleep(300);
-  const reopened = await page.evaluate(() => ({
-    hidden: document.querySelector('main.layout').classList.contains('sidebar-hidden'),
-    focus: document.querySelector('aside.sidebar').className,
-    graphPanel: getComputedStyle(document.querySelector('aside.sidebar [data-section="graph"]')).display !== 'none',
-  }));
-  check('UX-1 a section reopens after the sidebar was hidden',
-    wasHidden && !reopened.hidden && /focus-graph/.test(reopened.focus) && reopened.graphPanel,
-    JSON.stringify(reopened));
+  // switching workspace while the panel is open re-filters it
+  await setWorkspace(page, 'design');
+  const reFiltered = await visPanels();
+  check('UX-A switching workspace re-filters the open panel', reFiltered.build && !reFiltered.graph, JSON.stringify(reFiltered));
 
   // a resized sidebar must stay inside its column after collapse (track must
   // follow the element width, otherwise it overlaps the stage)
@@ -3266,10 +3219,10 @@ async function runShell(browser) {
     sel.innerHTML = '<option value="zz-probe">zz-probe</option>';
     sel.value = 'zz-probe';
   });
-  await page.click('#rail [data-rail="build"]');
+  await setWorkspace(page, 'design');
   await sleep(300);
   const agentStat = await page.$eval('#statusbar [data-stat="agent"]', (el) => el.textContent);
-  check('UX-1 the status bar shows the run agent when one is chosen', /zz-probe/.test(agentStat), agentStat);
+  check('UX-A the status bar shows the run agent when one is chosen', /zz-probe/.test(agentStat), agentStat);
 
   await page.close();
 }
