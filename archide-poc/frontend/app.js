@@ -3611,6 +3611,12 @@ function problemFixOps() {
     });
   });
   const seen = new Set();
+  // also fix validation errors (`edge SRC->DST: ...`) — remove the offending edge,
+  // so a formally invalid model can be brought back to a valid, editable state
+  ((state.validation && state.validation.errors) || []).forEach((msg) => {
+    const m = /^edge\s+(\S+)->(.+?):\s/.exec(String(msg));
+    if (m) ops.push({ op: "remove_edge", source: m[1], target: m[2] });
+  });
   return ops.filter((o) => {
     const k = `${o.source}|${o.target}|${o.type}`;
     if (seen.has(k)) return false;

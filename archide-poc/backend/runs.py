@@ -15,7 +15,7 @@ import threading
 import time
 
 from . import config as config_mod
-from .graph_schema import validate_graph
+from .graph_schema import sanitize_graph, validate_graph
 from .runtime import CancelledError
 from .runner import reconstruct
 
@@ -104,6 +104,10 @@ def _worker(run: Run, repo: str, agent_id: str, cfg: dict, options: dict | None 
         except Exception:  # noqa: BLE001
             metrics_mod = None
         graph, meta = reconstruct(repo, agent_id, cfg, run=run, options=options)
+        graph, dropped_edges = sanitize_graph(graph)
+        if dropped_edges:
+            run.add_event("status", f"sanitize: dropped {dropped_edges} invalid edge(s) "
+                                    "so the saved model stays valid and editable")
         run.meta = meta
         run.graph = graph
         run.validation = validate_graph(graph)

@@ -428,6 +428,18 @@ def main() -> int:
     st_404, _ = req("DELETE", "/api/projects/nope-nope")
     check("PRJ deleting an unknown project is 404", st_404 == 404, str(st_404))
 
+    # R11/repair - a formally invalid graph is sanitised (bad edges dropped)
+    from backend.graph_schema import sanitize_graph as _san
+    badg = {"nodes": [
+        {"id": "sys://s", "type": "System", "name": "s", "parent": None},
+        {"id": "container://s/a", "type": "Container", "name": "a", "parent": "sys://s"},
+        {"id": "container://s/b", "type": "Container", "name": "b", "parent": "sys://s"}],
+        "edges": [{"source": "container://s/a", "target": "container://s/b", "type": "reads"}]}
+    fixed_g, dropped = _san(badg)
+    check("R11 sanitize drops invalid cross-aspect edges",
+          dropped >= 1 and _vg(fixed_g)["ok"] and not fixed_g["edges"],
+          f"dropped={dropped} edges={len(fixed_g['edges'])}")
+
     # Ф2.3/Ф2.4 - aggregation interfaces + requirement coverage
     spectest = {"nodes": [
         {"id": "sys://s", "type": "System", "parent": None, "evidence": ["a.py"]},

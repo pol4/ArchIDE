@@ -29,7 +29,8 @@
 ## Прогресс (доп. UI)
 - **Проекты:** в панели **Projects** добавлены **Close** (закрыть активный проект,
   оставив модель) и **Delete…** (удалить проект, модели сохраняются) — `DELETE /api/projects/<id>`,
-  `projects.delete_project`; список проектов обновляется при открытии вкладки (устранена гонка,
-  из-за которой панель могла быть пустой). Покрытие: `PRJ a project can be deleted`,
-  `PRJ deleting an unknown project is 404`, `PRJ the project pane offers close and delete`,
-  `PRJ deleting a project removes it from the list`, `PRJ closing a project clears the active selection`.
+  `projects.delete_project`. **Убран дублирующий селектор** проектов из панели — единый
+  выбиратель в топбаре (`#project-select`); список обновляется при открытии вкладки.
+  Покрытие: `PRJ a project can be deleted`, `PRJ deleting an unknown project is 404`,
+  `PRJ the project pane offers close and delete`, `PRJ deleting a project removes it from the list`,
+  `PRJ closing a project clears the active selection`.

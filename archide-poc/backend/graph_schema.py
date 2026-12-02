@@ -190,3 +190,38 @@ def validate_graph(graph) -> dict:
         "node_types": by_type,
     }
     return {"ok": not errors, "errors": errors, "warnings": warnings, "stats": stats}
+
+
+def sanitize_graph(graph: dict) -> tuple[dict, int]:
+    """Drop edges that violate cross-aspect rules (R11): return (graph, dropped).
+
+    Validation is all-or-nothing, so a single bad edge makes the whole model
+    unsavable and uneditable (every edit re-validates the whole graph). Removing
+    the offending edges — while keeping every node — yields a valid graph that
+    can then be corrected interactively.
+    """
+    if not isinstance(graph, dict):
+        return graph, 0
+    dropped = 0
+    for _ in range(100):
+        result = validate_graph(graph)
+        if result.get("ok"):
+            break
+        bad: set[tuple[str, str]] = set()
+        for err in result.get("errors") or []:
+            if not err.startswith("edge "):
+                continue
+            segment = err[len("edge "):]
+            if "->" not in segment:
+                continue
+            src, rest = segment.split("->", 1)
+            dst = rest.split(": ", 1)[0].strip()
+            bad.add((src.strip(), dst))
+        edges = graph.get("edges") or []
+        kept = [e for e in edges
+                if (str(e.get("source")), str(e.get("target"))) not in bad]
+        if len(kept) == len(edges):
+            break
+        dropped += len(edges) - len(kept)
+        graph = {**graph, "edges": kept}
+    return graph, dropped
