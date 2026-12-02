@@ -2016,19 +2016,19 @@ async function runProjectRepoPrefill(browser) {
   // очищаем поле и выбираем проект заново — адрес должен подставиться сам
   await page.$eval('#bp_repo', (el) => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.evaluate(() => {
-    const sel = document.getElementById('bp_project');
+    const sel = document.getElementById('project-select');
     sel.value = '';
     sel.dispatchEvent(new Event('change', { bubbles: true }));
   });
   await sleep(300);
   await page.evaluate(() => {
-    const sel = document.getElementById('bp_project');
+    const sel = document.getElementById('project-select');
     const opt = [...sel.options].find((o) => o.value === 'prefill');
     if (opt) { sel.value = 'prefill'; sel.dispatchEvent(new Event('change', { bubbles: true })); }
   });
   await sleep(900);
   const state = await page.evaluate(() => ({
-    options: [...document.getElementById('bp_project').options].map((o) => o.value),
+    options: [...document.getElementById('project-select').options].map((o) => o.value),
     repo: document.getElementById('bp_repo').value,
   }));
   check('UX: при выборе проекта адрес репозитория подставляется',
@@ -2686,7 +2686,7 @@ async function runWalkthrough(browser) {
   await page.$eval('#project_name', (el) => { el.value = 'walkthrough'; el.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.click('#project-create');
   await sleep(900);
-  const project = await page.evaluate(() => document.getElementById('bp_project').value);
+  const project = await page.evaluate(() => document.getElementById('project-select').value);
   check('W1 a walkthrough project is created from the Projects pane', project === 'walkthrough', project);
 
   // 2. reconstruct the repository into it (mock profile, no LLM cost)
@@ -2841,15 +2841,14 @@ async function runBottomPanel(browser) {
   await page.click('#btab-projects');
   await sleep(400);
   const projects = await page.evaluate(() => ({
-    options: [...document.querySelectorAll('#bp_project option')].map((o) => o.value),
+    options: [...document.querySelectorAll('#project-select option')].map((o) => o.value),
     agents: document.querySelectorAll('#bp_agent option').length,
     info: document.getElementById('bp_info').textContent,
   }));
   check('Ф10.3 the Projects tab lists the projects and the agents',
     projects.options.includes('bottomA') && projects.agents >= 1, JSON.stringify(projects).slice(0, 180));
 
-  await page.select('#bp_project', 'bottomA');
-  await page.click('#bp_open');
+  await page.select('#project-select', 'bottomA');
   await sleep(900);
   const opened = await page.evaluate(() => ({
     model: document.getElementById('model_load').value,
@@ -3132,7 +3131,7 @@ async function runExportImport(browser) {
 }
 
 async function runShell(browser) {
-  // UX-1 (docs/UI_REDESIGN_V2.md): the IDE shell — an activity rail that focuses
+  // UX-1 (docs/RELEASES.md): the IDE shell — an activity rail that focuses
   // the existing sidebar sections, and a status bar with the model state.
   // Additive: the graph-first layout, the panels and their ids stay as they are.
   const page = await browser.newPage();
@@ -3228,7 +3227,7 @@ async function runShell(browser) {
 }
 
 async function runProblems(browser) {
-  // UX-2 (docs/UI_REDESIGN_V2.md): a Problems console tab aggregates the formal
+  // UX-2 (docs/RELEASES.md): a Problems console tab aggregates the formal
   // check (validation errors + constraint violations) and links to the details.
   await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
   const g = { nodes: [
@@ -3307,7 +3306,7 @@ async function runProblems(browser) {
 }
 
 async function runTrace(browser) {
-  // UX-2b (docs/UI_REDESIGN_V2.md): the Trace console tab surfaces the dialogue,
+  // UX-2b (docs/RELEASES.md): the Trace console tab surfaces the dialogue,
   // the feedback summary and the gateway audit that the backend already keeps.
   await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
   // the UI posts without an explicit user, so the server stores it under "default"
@@ -3343,7 +3342,7 @@ async function runTrace(browser) {
 }
 
 async function runDiff(browser) {
-  // UX-2c (docs/UI_REDESIGN_V2.md): the Diff console tab runs the acceptance diff
+  // UX-2c (docs/RELEASES.md): the Diff console tab runs the acceptance diff
   // (target model vs result model) and shows the verdict and the gaps.
   await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
   const base = [
@@ -3401,7 +3400,7 @@ async function runDiff(browser) {
 }
 
 async function runSplit(browser) {
-  // UX-3 (docs/UI_REDESIGN_V2.md): a second canvas pane shows another aspect
+  // UX-3 (docs/RELEASES.md): a second canvas pane shows another aspect
   // side by side — the main interface replaces the floating aspect windows.
   await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
   const g = { nodes: [
@@ -3461,6 +3460,58 @@ async function runSplit(browser) {
   await sleep(300);
   const closed = await page.evaluate(() => document.getElementById('pane-b-wrap').classList.contains('hidden'));
   check('UX-3 the second pane closes', closed, String(closed));
+  await page.close();
+}
+
+async function runAgentToolsUi(browser) {
+  // R11/A6: agent tool events are highlighted in the activity log.
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  await page.setViewport({ width: 1280, height: 900 });
+  await page.goto(`${BASE}/?demo=1`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await page.evaluate(() => { window.appendEvents([{ type: 'status', text: 'tool `list` (1/8)' }]); });
+  await sleep(200);
+  const marked = await page.evaluate(() => document.querySelectorAll('#activity .ev.tool').length);
+  check('R11/A6 tool events are marked in the activity log', marked >= 1, String(marked));
+  await page.close();
+}
+
+async function runProjectManage(browser) {
+  // PRJ: close the active project and delete a project from the Projects pane.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  await fetch(`${BASE}/api/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'closeme' }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  page.on('dialog', (d) => d.accept());
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await page.evaluate(() => { const b = document.getElementById('btab-projects'); if (b) b.click(); });
+  await sleep(400);
+
+  const buttons = await page.evaluate(() => ({
+    close: !!document.getElementById('bp_close'), del: !!document.getElementById('bp_delete'),
+  }));
+  check('PRJ the project pane offers close and delete', buttons.close && buttons.del, JSON.stringify(buttons));
+
+  await page.select('#project-select', 'closeme');
+  await sleep(700);
+  const active = await page.evaluate(() => document.getElementById('project-select').value);
+  await page.click('#bp_delete');
+  await sleep(800);
+  const after = await (await fetch(`${BASE}/api/projects`)).json();
+  const ids = (after.projects || []).map((p) => p.id);
+  check('PRJ deleting a project removes it from the list',
+    !!active && !ids.includes(active), `active=${active} ids=${JSON.stringify(ids)}`);
+
+  await page.evaluate(() => { const b = document.getElementById('bp_close'); if (b) b.click(); });
+  await sleep(300);
+  const cleared = await page.evaluate(() => document.getElementById('project-select').value);
+  check('PRJ closing a project clears the active selection', cleared === '', String(cleared));
   await page.close();
 }
 
@@ -3576,6 +3627,8 @@ async function runLive(browser) {
     await runTrace(browser);
     await runDiff(browser);
     await runSplit(browser);
+    await runAgentToolsUi(browser);
+    await runProjectManage(browser);
     await runLive(browser);
   } finally {
     await browser.close();

@@ -60,16 +60,16 @@ ArchIDE проверяет её непротиворечивость, а код�
   недостижимо. Вместо этого — **легко расширяемый граф** с простой логикой, а его
   непротиворечивость **проверяет и поддерживает агент**: цикл
   «наблюдение → расхождение → коррекция». Не идеальная базовая конструкция, но
-  **динамически стабилизируемая** (см. `docs/Concept.md` §0.1).
+  **динамически стабилизируемая**.
 - **Единый граф, а не куча документов.** В документной модели один смысл
   дублируется и расходится; в графовой — сущность существует один раз, остальное
   — ссылки.
 - **Система субграфов.** Каркас, аспекты, агрегаты, проекции, срезы, версии и
   внешние свидетельства — всё это субграфы одного графа, связанные алгеброй
-  `merge · common · minus · view · slice · agg · pin · changes` (см. `docs/Concept.md` §2).
+  `merge · common · minus · view · slice · agg · pin · changes`.
 - **Каркас (C4) + аспекты.** C4 — структурная идентичность (System→Container→
   Component→Module). Поведение, данные, интерфейсы, процессы, доступ, ИБ —
-  ортогональные **аспекты**, натянутые на тот же каркас (см. `docs/Concept.md` §4).
+  ортогональные **аспекты**, натянутые на тот же каркас.
 - **Проекции, а не артефакты.** Диаграмма/спецификация вычисляется из модели —
   поэтому не может «разойтись» с ней.
 - **Агенты работают по ограниченным срезам.** Из модели генерируется bounded-срез
@@ -78,63 +78,23 @@ ArchIDE проверяет её непротиворечивость, а код�
   с **документацией**; расхождения (отклонения) показываются явно с указанием
   источника.
 - **Строгость машинная, а не дисциплинарная.** Закрытая метамодель + валидатор +
-  цикл доработки; неподделываемые метки трассируемости (см. `docs/Concept.md` §11).
+  цикл доработки; неподделываемые метки трассируемости.
 
-Подробно: [`docs/Concept.md`](docs/Concept.md) · Архитектура системы: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · Сценарии: [`docs/SCENARIOS.md`](docs/SCENARIOS.md) · План: [`docs/ROADMAP.md`](docs/ROADMAP.md).
-
-Англоязычные версии гайдов архитектора: [`docs/ARCHITECT_GUIDE.en.md`](docs/ARCHITECT_GUIDE.en.md) · [`docs/ARCHITECT_GUIDE_UI.en.md`](docs/ARCHITECT_GUIDE_UI.en.md) · [`docs/RECONSTRUCTION_GUIDE.en.md`](docs/RECONSTRUCTION_GUIDE.en.md).
+Подробно: стартовая концепция — [`docs/releases/r0-prototype/STARTING_CONCEPT.md`](docs/releases/r0-prototype/STARTING_CONCEPT.md) · релизы от прототипа до текущей версии — [`docs/RELEASES.md`](docs/RELEASES.md) · архитектурные решения — [`docs/adr/`](docs/adr/README.md).
 
 ## Документация
 
-Архитектурные документы (все — в `docs/`; у гайдов есть англоязычные версии):
-
 | Документ | О чём |
 |---|---|
-| [`docs/Concept.md`](docs/Concept.md) | **концепция**: зачем ArchIDE, система субграфов, каркас и аспекты, строгость, RAG, опыт агента · [EN](docs/Concept.en.md) |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | **архитектура системы**: контейнеры и компоненты, потоки, модули PoC, текущее состояние · [EN](docs/ARCHITECTURE.en.md) |
-| [`docs/SCENARIOS.md`](docs/SCENARIOS.md) | сценарии работы и их покрытие тестами |
-| [`docs/ROADMAP.md`](docs/ROADMAP.md) | дорожная карта по фазам |
-| [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) | план реализации: задачи и статусы |
-| [`docs/ARCHITECT_GUIDE.md`](docs/ARCHITECT_GUIDE.md) | гайд архитектора: два сценария (репозиторий / с нуля) и API · [EN](docs/ARCHITECT_GUIDE.en.md) |
-| [`docs/ARCHITECT_GUIDE_UI.md`](docs/ARCHITECT_GUIDE_UI.md) | то же только через UI, со скриншотами · [EN](docs/ARCHITECT_GUIDE_UI.en.md) |
-| [`docs/RECONSTRUCTION_GUIDE.md`](docs/RECONSTRUCTION_GUIDE.md) | разбор полного прогона реального проекта по всем аспектам · [EN](docs/RECONSTRUCTION_GUIDE.en.md) |
-| [`docs/UI_REDESIGN.md`](docs/UI_REDESIGN.md) | предложение по редизайну интерфейса |
-| [`docs/UI_REDESIGN_V2.md`](docs/UI_REDESIGN_V2.md) | **IDE-каркас**: лента разделов + статус-бар (UX-1) и план дальнейшего редизайна |
-| [`docs/PLATFORM_MIGRATION_PLAN.md`](docs/PLATFORM_MIGRATION_PLAN.md) | план доработок и развёртывания на платформе farm (онбординг тенанта) |
-| [`docs/EXAMPLE_GUIDE.md`](docs/EXAMPLE_GUIDE.md) | **пример ApprovalHub**: все уровни C4 и все аспекты — разбор синтеза и реконструкции |
-| [`docs/LOAD_MODEL_GUIDE.md`](docs/LOAD_MODEL_GUIDE.md) | **сценарий загрузки модели**: пошагово со скриншотами (Projects → `model name` → Load) |
-| [`docs/COMPARISON_MLSCAN.md`](docs/COMPARISON_MLSCAN.md) | **сверка на реальном проекте**: реконструкция MLScan против её архитектурной документации (покрытие 96 %) |
-
-## Скриншоты
-
-Граф-first интерфейс: канвас в нотации C4 с **подзакладками представлений**
-(C4 + по аспекту), сворачиваемое **дерево сущностей C4**, перетаскивание элементов
-с запоминанием раскладки, чат агента в нижней панели. Все кадры — актуальные
-(`docs/screens/`), сняты на живых прогонах; пошаговый разбор — в
-[`docs/ARCHITECT_GUIDE_UI.md`](docs/ARCHITECT_GUIDE_UI.md).
-
-**C4-схема** — элементы по нотации (контейнеры с шапкой, внешние системы штриховой
-рамкой), связи от границы к границе со стрелкой и подписью типа:
-
-![Обзор](docs/screens/01-overview.png)
-
-**Подзакладки аспектов и дерево C4** — аспект открывается своим представлением для
-выбранного элемента, а не слоем поверх схемы:
-
-![Подзакладка аспекта](docs/screens/20-views.png)
-
-**Раскладка канваса** — автоматические группировки и ручное перетаскивание:
-
-![Автоматическая раскладка](docs/screens/21-layout.png)
-
-**Синтез архитектуры по описанию в чате** — по абзацу постановки получена реальная
-архитектура (живой прогон, `runner=docker`):
-
-![Синтез из чата](docs/screens/22-synthesis-chat.png)
-![Синтезированный граф](docs/screens/23-synthesis-graph.png)
-
-Остальные кадры (инспектор, линза аспекта, палитра, отчёт, шаблоны, валидация,
-документация, приёмка) — в `docs/screens/`.
+| [`docs/RELEASES.md`](docs/RELEASES.md) | **релизы (индекс)**: от прототипа (R0) → предыдущей версии (R9) → текущей (R10) → плана (R11) |
+| [`docs/releases/`](docs/releases/r11-internal-agent/ARCHITECTURE.md) | **каталог на релиз**: `ARCHITECTURE.md`, `IMPLEMENTATION.md`, `NOTES.md` (R0…R11) |
+| [`docs/releases/r0-prototype/STARTING_CONCEPT.md`](docs/releases/r0-prototype/STARTING_CONCEPT.md) | **стартовая концепция (R0)**: исходная идея |
+| [`docs/adr/README.md`](docs/adr/README.md) | **журнал архитектурных решений (ADR)** |
+| [`docs/GRAPH_MODEL.md`](docs/GRAPH_MODEL.md) | **графовая модель**: организация, реконструкция, валидация, синтез; интеграция с RAG и достоверность данных |
+| [`docs/PRODUCT_CONCEPT.md`](docs/PRODUCT_CONCEPT.md) | **полная концепция продукта** и логика разработки по этапам |
+| [`docs/RECONSTRUCTION_AGENT.md`](docs/RECONSTRUCTION_AGENT.md) | **агент реконструкции**: промпты, обнаружение/исправление ошибок, коррекция правок человека |
+| [`docs/INTERNAL_AGENT_CONCEPT.md`](docs/INTERNAL_AGENT_CONCEPT.md) | **концепт нового внутреннего агента**: ACI-харнесс под граф/реконструкцию/синтез (по практикам Kilo/SWE-agent/Aider/RepoGraph) |
+| [`archide-poc/README.md`](archide-poc/README.md) | README PoC: запуск, песочница, шлюз, агенты |
 
 ## Текущее состояние (PoC)
 
@@ -153,8 +113,8 @@ ArchIDE проверяет её непротиворечивость, а код�
 - **UI:** граф по одному уровню C4, хлебные крошки, zoom in/out, переключение
   источников (all/code/docs), self-contained SVG-рендер.
 
-Не реализовано (см. дорожную карту): модель как хранилище-редактор, аспекты,
-referential actions/транзакции/impact, подписанные метки, конформанс-слой.
+Не реализовано (см. [`docs/RELEASES.md`](docs/RELEASES.md) и ADR): ставшие
+обязательными части, отмеченные в релизах как незавершённые.
 
 ## Быстрый старт
 
@@ -190,7 +150,7 @@ python3 tools/compare_architecture.py --model archide-poc/data/models/<моде�
 
 ## Тесты (e2e)
 
-Сквозные тесты сценариев (`docs/SCENARIOS.md`) в двух режимах — **API** и **браузер**
+Сквозные тесты в двух режимах — **API** и **браузер**
 (headless Chrome, реальные действия пользователя), детерминированно (mock/local +
 стаб-docker, без реального Docker и LLM):
 
@@ -200,32 +160,21 @@ bash tests/run_e2e.sh      # API + браузер; печатает E2E RESULT: 
 
 После каждой достаточно крупной доработки e2e обязателен (см. [`AGENTS.md`](AGENTS.md)).
 
-## Дорожная карта (кратко)
+## Релизы (кратко)
 
-`Ф0` PoC (среда агентов, частично) → `Ф1` продуктизация песочницы → `Ф2`
-универсальная модель архитектуры → `Ф3` полная реконструкция из кода и
-документации (с валидацией) → `Ф4` редактирование модели и автоматическая
-непротиворечивость → `Ф5` генерация и валидация кода по модели.
-
-Полностью: [`docs/ROADMAP.md`](docs/ROADMAP.md).
+История проекта как последовательность релизов — от прототипа (`R0`) к текущей
+версии (`R10`; `R11` — план): [`docs/RELEASES.md`](docs/RELEASES.md). Принятые решения —
+[`docs/adr/`](docs/adr/README.md).
 
 ## Структура репозитория
 
 ```
 README.md            стартовая страница (эта, русская); README.en.md — то же по-английски
 AGENTS.md            обязательные правила для агента (e2e, тесты, согласование)
-docs/                архитектурные документы (см. «Документация» выше)
-  Concept.md         концепция (система субграфов: каркас, аспекты, версии, RAG, метки) + .en.md
-  ARCHITECTURE.md    архитектура системы целиком + .en.md
-  SCENARIOS.md       основные сценарии работы
-  ROADMAP.md         дорожная карта
-  IMPLEMENTATION_PLAN.md  план реализации по фазам (задачи и статусы)
-  ARCHITECT_GUIDE.md      гайд архитектора (репозиторий / с нуля, API) + .en.md
-  ARCHITECT_GUIDE_UI.md   сценарии в UI со скриншотами + .en.md
-  RECONSTRUCTION_GUIDE.md разбор полного прогона реального проекта + .en.md
-  LOAD_MODEL_GUIDE.md сценарий загрузки модели (пошагово со скриншотами)
-  UI_REDESIGN.md     предложение по редизайну интерфейса
-  screens/           скриншоты UI (гайды архитектора)
+docs/                документация проекта
+  RELEASES.md          индекс релизов (см. docs/releases/)
+  releases/            каталог на релиз: ARCHITECTURE.md · IMPLEMENTATION.md · NOTES.md
+  adr/                 архитектурные решения (ADR-0001…0015)
 tests/               сквозные тесты (API + браузер) + оркестратор run_e2e.sh
 archide-poc/         рабочий PoC (сервер, агенты, UI)
   server.py          stdlib HTTP: UI + API + sandbox + LLM-шлюз

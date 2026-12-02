@@ -68,16 +68,16 @@ Without Docker or an LLM you can still exercise the whole pipeline:
 
 ## UI design
 
-The interface is designed graph-first (aspects and actions open from the graph element
-itself): see [`../UI_REDESIGN.md`](../docs/UI_REDESIGN.md).
+The interface is graph-first (aspects and actions open from the graph element
+itself); the workspace is organised around tasks (Reconstruct · Study · Design ·
+Edit): see [`../docs/RELEASES.md`](../docs/RELEASES.md) (R10).
 
 ## Architect workflow
 
-Two end-to-end workflows (study an existing repository and hand changes to a coding agent;
-design from scratch and accept generated code) are described step by step in
-[`../ARCHITECT_GUIDE.md`](../docs/ARCHITECT_GUIDE.md) (CLI + API) and
-[`../ARCHITECT_GUIDE_UI.md`](../docs/ARCHITECT_GUIDE_UI.md) (UI only, with screenshots in
-[`../docs/screens`](../docs/screens)).
+Two end-to-end workflows (study an existing repository and hand changes to a coding
+agent; design from scratch and accept generated code) are covered by the scenarios in
+[`../docs/RELEASES.md`](../docs/RELEASES.md) and the acceptance rules in
+[`../docs/adr/ADR-0012-acceptance-graph-diff.md`](../docs/adr/ADR-0012-acceptance-graph-diff.md).
 
 ## LLM gateway
 

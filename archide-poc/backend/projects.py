@@ -90,6 +90,18 @@ def get_project(project_id: str) -> dict | None:
     return _read(project_id)
 
 
+def delete_project(project_id: str) -> bool:
+    """Remove a project record (its models are kept — they are separate)."""
+    path = _path(project_id)
+    if not path.exists():
+        return False
+    try:
+        path.unlink()
+        return True
+    except OSError:
+        return False
+
+
 def update_project(project_id: str, patch: dict) -> dict | None:
     project = _read(project_id)
     if project is None:

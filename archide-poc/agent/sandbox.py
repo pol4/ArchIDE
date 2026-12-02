@@ -89,6 +89,7 @@ def _llm_from_env() -> dict:
         "max_repairs": int(os.environ.get("ARCHIDE_MAX_REPAIRS", "3")),
         "max_context_chars": int(os.environ.get("ARCHIDE_MAX_CONTEXT", "0")),
         "validate_url": os.environ.get("ARCHIDE_VALIDATE_URL", ""),
+        "graph_apply_url": os.environ.get("ARCHIDE_GRAPH_URL", ""),
     }
 
 

@@ -30,12 +30,13 @@ from backend import slice as slice_mod
 from backend.extract import extract_aspects
 from backend import templates as templates_mod
 from backend import markers as markers_mod
-from backend.merge import candidates
+from backend.merge import candidates, coverage_report, next_steps
 from backend import edit as edit_mod
-from backend.evaluate import evaluate
+from backend.evaluate import evaluate, aspect_metrics
 from backend import config as config_mod
 from backend import runs
 from backend.graph_schema import evidence_errors, registry_errors, validate_graph
+from backend.seed import seed_structure
 from backend.runner import reconstruct
 
 BASE = Path(__file__).resolve().parent
@@ -114,7 +115,13 @@ class Handler(BaseHTTPRequestHandler):
         cfg = self._cfg()
         if not auth_mod.enabled(cfg):
             return True
-        if route in ("/healthz", "/readyz") or route.startswith("/auth/") or not route.startswith("/api/"):
+        # R11/A1: `/api/validate` is a stateless formal-validator tool (pure
+        # function over the posted graph). The reconstruction agent runs in the
+        # sandbox without an OIDC session and must use the SAME oracle as the
+        # host, otherwise it optimises against the weaker local validator.
+        if (route in ("/healthz", "/readyz", "/api/validate", "/api/seed")
+                or route.startswith("/api/graph/")
+                or route.startswith("/auth/") or not route.startswith("/api/")):
             return True
         if self._session_user():
             return True
@@ -482,6 +489,10 @@ class Handler(BaseHTTPRequestHandler):
         route = urlparse(self.path).path
         if not self._guard(urlparse(self.path).path):
             return
+        match_project_del = re.match(r"^/api/projects/([A-Za-z0-9._-]+)$", route)
+        if match_project_del:
+            ok = projects.delete_project(match_project_del.group(1))
+            return self._json(200 if ok else 404, {"ok": ok})
         match = _MODEL_SUB_RE.match(route)
         if match and match.group(2) == "layout":
             layouts.clear(match.group(1))
@@ -575,7 +586,9 @@ class Handler(BaseHTTPRequestHandler):
                 if view == "markers":
                     return self._json(200, generate_mod.trace_markers(cfg, model, str(body.get("node") or "")))
                 if view == "coverage-matrix":
-                    return self._json(200, generate_mod.coverage_matrix(model))
+                    data = generate_mod.coverage_matrix(model)
+                    data["next_steps"] = next_steps(model)   # R11/A3: coverage-driven plan
+                    return self._json(200, data)
                 if view == "handoff":
                     node = str(body.get("node") or "")
                     payload, filename = handoff.build_bundle(cfg, match_gen.group(1), model, node, body.get("kinds"))
@@ -809,6 +822,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._slice(match_slice.group(1))
         if route == "/api/validate":
             return self._validate()
+        # R11/A1: stateless ACI graph tools for the reconstruction agent (ops, coverage, view)
+        if route == "/api/graph/apply":
+            return self._graph_apply()
+        if route == "/api/graph/coverage":
+            return self._graph_coverage()
+        if route == "/api/graph/view":
+            return self._graph_view()
+        if route == "/api/seed":
+            return self._seed()
         if route == "/api/volume/reset":
             return self._volume_reset()
         if route == "/api/gateway/lease":
@@ -883,6 +905,7 @@ class Handler(BaseHTTPRequestHandler):
             "model": str(body.get("model") or "").strip(),
             "aspect_list": body.get("aspect_list") or None,
             "project": str(body.get("project") or "").strip() or None,
+            "mode": str(body.get("mode") or "").strip() or None,
         }
         run_id = runs.start(repo, agent_id, cfg, options)
         return self._json(200, {"run_id": run_id})
@@ -961,6 +984,87 @@ class Handler(BaseHTTPRequestHandler):
         if body.get("files") is not None:
             result["missing_evidence"] = evidence_errors(graph, body.get("files"))
         return self._json(200, result)
+
+    def _graph_apply(self) -> None:
+        """R11/A1 ACI tool: apply edit operations to a posted graph through the gate.
+
+        Incremental ops (add/update/remove) instead of a full-graph re-emit; the
+        result is formally validated and constraint violations are reported back,
+        so the agent optimises against the same rules as the host.
+        """
+        try:
+            body = self._read_json()
+        except json.JSONDecodeError as exc:
+            return self._json(400, {"detail": f"invalid JSON: {exc}"})
+        graph = body.get("graph")
+        operations = body.get("operations") or []
+        if not isinstance(graph, dict):
+            return self._json(400, {"detail": "body must contain a `graph` object"})
+        if not isinstance(operations, list):
+            return self._json(400, {"detail": "`operations` must be a list"})
+        try:
+            new_graph, applied = edit_mod.apply_operations(graph, operations,
+                                                           auto_repair=bool(body.get("auto_repair")))
+        except ValueError as exc:
+            return self._json(422, {"ok": False, "error": str(exc)})
+        return self._json(200, {"ok": True, "graph": new_graph, "applied": applied,
+                                "validation": validate_graph(new_graph),
+                                "violations": constraints_mod.evaluate(new_graph)})
+
+    def _graph_coverage(self) -> None:
+        """R11/A1 ACI tool: coverage of a posted graph (C4 levels + aspects + per-aspect)."""
+        try:
+            body = self._read_json()
+        except json.JSONDecodeError as exc:
+            return self._json(400, {"detail": f"invalid JSON: {exc}"})
+        graph = body.get("graph")
+        if not isinstance(graph, dict):
+            return self._json(400, {"detail": "body must contain a `graph` object"})
+        return self._json(200, {"coverage": coverage_report(graph),
+                                "aspects": aspect_metrics(graph),
+                                "next_steps": next_steps(graph)})
+
+    def _graph_view(self) -> None:
+        """R11/A1 ACI tool: a compact view of a posted graph (aspect slice or whole)."""
+        try:
+            body = self._read_json()
+        except json.JSONDecodeError as exc:
+            return self._json(400, {"detail": f"invalid JSON: {exc}"})
+        graph = body.get("graph")
+        if not isinstance(graph, dict):
+            return self._json(400, {"detail": "body must contain a `graph` object"})
+        scope = str(body.get("scope") or "")
+        if scope:
+            try:
+                view = slice_mod.slice_graph(graph, scope, int(body.get("depth", 1)),
+                                             body.get("aspects"), str(body.get("direction") or "down"))
+            except ValueError as exc:
+                return self._json(400, {"detail": str(exc)})
+            return self._json(200, {"view": view,
+                                    "stats": {"nodes": len(view["nodes"]), "edges": len(view["edges"])}})
+        aspect = str(body.get("aspect") or "")
+        nodes = graph.get("nodes") or []
+        if aspect:
+            types = set((metamodel.ASPECTS.get(aspect) or {}).get("node_types") or [])
+            nodes = [n for n in nodes if n.get("type") in types]
+        ids = {n.get("id") for n in nodes}
+        edges = [e for e in (graph.get("edges") or []) if e.get("source") in ids and e.get("target") in ids]
+        return self._json(200, {"nodes": nodes, "edges": edges})
+
+    def _seed(self) -> None:
+        """R11/A2 ACI tool: deterministic C4 skeleton from a posted file set."""
+        try:
+            body = self._read_json()
+        except json.JSONDecodeError as exc:
+            return self._json(400, {"detail": f"invalid JSON: {exc}"})
+        files = body.get("files")
+        if not isinstance(files, list) or not all(isinstance(f, dict) and f.get("path") for f in files):
+            return self._json(400, {"detail": "body must contain a `files` list of {path, content}"})
+        name = str(body.get("name") or "app")
+        graph = seed_structure([(str(f.get("path")), str(f.get("content") or "")) for f in files],
+                               prefix=name)
+        return self._json(200, {"graph": graph, "validation": validate_graph(graph),
+                                "stats": {"nodes": len(graph["nodes"]), "edges": len(graph["edges"])}})
 
     def _volume_info(self) -> None:
         cfg = config_mod.load_config()

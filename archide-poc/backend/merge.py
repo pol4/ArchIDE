@@ -231,3 +231,15 @@ def coverage_report(graph: dict) -> dict:
         "missing_levels": [name for name, count in levels.items() if not count],
         "missing_aspects": [a for a in all_aspects if not aspects.get(a)],
     }
+
+
+def next_steps(graph: dict) -> list[str]:
+    """Deterministic coverage-driven plan (R11/A3): what to reconstruct next.
+
+    The host can hand these steps to the agent (or the UI can show them) instead of
+    a blind repair loop: the plan is derived from the actual coverage gaps.
+    """
+    cov = coverage_report(graph)
+    steps = [f"reconstruct aspect `{a}`" for a in cov.get("missing_aspects", [])]
+    steps += [f"add C4 level `{name}`" for name in cov.get("missing_levels", [])]
+    return steps

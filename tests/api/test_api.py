@@ -134,6 +134,18 @@ def main() -> int:
     check("S2 graph valid and non-empty", bool(val.get("ok")) and len(graph.get("nodes", [])) > 0,
           json.dumps(val.get("errors", [])[:3]))
     check("S2 activity events present", any("pass 1/2" in e.get("text", "") for e in events))
+    check("S2 the run emits a structural seed of the repository",
+          any(e.get("text", "").startswith("seed:") for e in events),
+          str([e.get("text") for e in events if e.get("text", "").startswith("seed:")][:1]))
+    check("S2 the run plans the next coverage steps (deterministic)",
+          any("next steps" in e.get("text", "") for e in events),
+          str([e.get("text") for e in events if "next steps" in e.get("text", "")][:1]))
+    check("S2 the run emits metrics (calls/steps/nodes)",
+          any("metrics:" in e.get("text", "") for e in events),
+          str([e.get("text") for e in events if "metrics:" in e.get("text", "")][:1]))
+    check("S2 the run reports the agent mode",
+          any(e.get("text", "").startswith("agent mode:") for e in events),
+          str([e.get("text") for e in events if e.get("text", "").startswith("agent mode:")][:1]))
 
     # Ф2.1 - metamodel registry + model persistence
     _, mm = req("GET", "/api/metamodel")
@@ -179,6 +191,242 @@ def main() -> int:
 
     st, _ = req("POST", "/api/validate", {"nope": 1})
     check("Ф2.2 validate rejects missing graph (400)", st == 400, str(st))
+
+    # R11/A1 - ACI graph tools for the agent: incremental ops, coverage, view
+    base_graph = {"nodes": aspect_nodes,
+                  "edges": [{"source": "component://a/svc", "target": "iface://a/svc", "type": "exposes"}]}
+    st, r = req("POST", "/api/graph/apply", {"graph": base_graph, "operations": [
+        {"op": "add_node", "node": {"id": "data://a/order", "type": "DataEntity", "name": "Order",
+                                    "parent": "component://a/svc", "evidence": ["order.py"]}}]})
+    check("R11/A1 graph/apply adds a node via the gate",
+          st == 200 and r.get("ok") and any(n["id"] == "data://a/order" for n in r["graph"]["nodes"])
+          and r["validation"]["ok"] is True, f"{st} {str(r)[:140]}")
+
+    st, r = req("POST", "/api/graph/apply", {"graph": base_graph, "operations": [
+        {"op": "add_node", "node": {"id": "iface://bad", "type": "Interface", "name": "Bad",
+                                    "parent": "data://missing", "evidence": ["x.py"]}}]})
+    check("R11/A1 graph/apply reports validation errors for a bad op",
+          st == 200 and r["validation"]["ok"] is False and len(r["validation"]["errors"]) >= 1,
+          str(r.get("validation", {}).get("errors", [])[:2]))
+
+    st, r = req("POST", "/api/graph/coverage", {"graph": base_graph})
+    cov = r.get("coverage") or {}
+    check("R11/A1 graph/coverage reports levels and aspects",
+          st == 200 and isinstance(cov.get("levels"), dict) and isinstance(cov.get("aspects"), dict),
+          str(r)[:160])
+    check("R11/A3 graph/coverage plans the next steps (deterministic)",
+          any("aspect" in s for s in (r.get("next_steps") or [])), str(r.get("next_steps"))[:160])
+
+    req("PUT", "/api/models/planner", {"graph": {"nodes": [
+        {"id": "system://p", "type": "System", "name": "p", "parent": None, "evidence": ["a.py"]},
+        {"id": "container://p/c", "type": "Container", "name": "c", "parent": "system://p",
+         "evidence": ["a.py"]}], "edges": []}})
+    st_cm, cm = req("POST", "/api/models/planner/coverage-matrix", {})
+    check("R11/A3 coverage-matrix surfaces the coverage plan",
+          st_cm == 200 and isinstance(cm.get("next_steps"), list) and cm.get("next_steps"),
+          str(cm)[:160])
+
+    st, r = req("POST", "/api/graph/view", {"graph": base_graph, "scope": "component://a/svc", "depth": 1})
+    check("R11/A1 graph/view returns a scope slice",
+          st == 200 and (r.get("view") or {}).get("nodes"), str(r)[:120])
+
+    st, r = req("POST", "/api/seed", {"name": "demo", "files": [
+        {"path": "svc/package.json", "content": "{}"},
+        {"path": "svc/src/api.js", "content": "import { q } from './db';\nexport function run() { return q(); }"},
+        {"path": "svc/src/db.js", "content": "export function query() { return 1; }"},
+    ]})
+    g = r.get("graph") or {}
+    seed_types = {n["type"] for n in g.get("nodes", [])}
+    check("R11/A2 seed builds a C4 skeleton with evidence",
+          st == 200 and {"System", "Container", "Component", "Module"} <= seed_types
+          and all(n.get("evidence") for n in g["nodes"] if n["type"] in ("Container", "Component", "Module"))
+          and r["validation"]["ok"] is True, f"{st} {str(r)[:160]}")
+
+    check("R11/A2 seed derives depends_on edges from imports",
+          any(e.get("type") == "depends_on" for e in g.get("edges", [])),
+          str(g.get("edges"))[:160])
+
+    st, _ = req("POST", "/api/seed", {"nope": 1})
+    check("R11/A2 seed rejects missing files (400)", st == 400, str(st))
+
+    # R11/A1.3 - the agent tool loop (deterministic, no live LLM)
+    import agent.core as agent_core
+    _calls = {"n": 0}
+
+    def _fake_call(_llm, _messages):
+        _calls["n"] += 1
+        if _calls["n"] == 1:
+            return {"content": '{"tool": "search", "args": {"query": "def"}}'}
+        return {"content": json.dumps({"nodes": [
+            {"id": "sys://u", "type": "System", "name": "u", "parent": None, "evidence": ["a.py"]}],
+            "edges": []})}
+
+    _orig_call = agent_core.call_llm
+    agent_core.call_llm = _fake_call
+    _seen: list = []
+    try:
+        _sess = agent_core.Session("u", [("a.py", "def f(): pass")], {"mode": "live", "max_repairs": 1})
+        _sess.emit = lambda kind, text: _seen.append((kind, text))
+        _loop_graph = _sess.ask("build the graph", include_files=True)
+        _loop_ok = (any("tool `search`" in t for _k, t in _seen)
+                    and (_loop_graph.get("nodes") or [{}])[0].get("id") == "sys://u"
+                    and _calls["n"] >= 2)
+    finally:
+        agent_core.call_llm = _orig_call
+    check("R11/A1.3 the agent executes a tool call and then the graph", _loop_ok,
+          f"calls={_calls['n']} events={[t for _k, t in _seen][:4]}")
+
+    # R11/A1.3 - graph ops through the gate (deterministic, in-process)
+    _calls2 = {"n": 0}
+
+    def _fake_call2(_llm, _messages):
+        _calls2["n"] += 1
+        if _calls2["n"] == 1:
+            return {"content": json.dumps({"tool": "graph_apply", "args": {"operations": [
+                {"op": "add_node", "node": {"id": "sys://g", "type": "System", "name": "g",
+                                            "parent": None, "evidence": ["a.py"]}}]}})}
+        return {"content": json.dumps({"nodes": [
+            {"id": "sys://g", "type": "System", "name": "g", "parent": None, "evidence": ["a.py"]}],
+            "edges": []})}
+
+    _orig2 = agent_core.call_llm
+    agent_core.call_llm = _fake_call2
+    _seen2: list = []
+    try:
+        _s2 = agent_core.Session("g", [("a.py", "def f(): pass")], {"mode": "live", "max_repairs": 1})
+        _s2.emit = lambda kind, text: _seen2.append((kind, text))
+        _g2 = _s2.ask("build", include_files=True)
+        _ok2 = (any("tool `graph_apply`" in t for _k, t in _seen2)
+                and (_g2.get("nodes") or [{}])[0].get("id") == "sys://g")
+    finally:
+        agent_core.call_llm = _orig2
+    check("R11/A1.3 the agent applies graph ops through the gate", _ok2,
+          f"calls={_calls2['n']} events={[t for _k, t in _seen2][:4]}")
+
+    # R11/A5 - requirement extraction from documents (synthesis), deterministic
+    _calls3 = {"n": 0}
+
+    def _fake_call3(_llm, _messages):
+        _calls3["n"] += 1
+        if _calls3["n"] == 1:
+            return {"content": '{"tool": "req_extract", "args": {}}'}
+        return {"content": json.dumps({"nodes": [
+            {"id": "sys://d", "type": "System", "name": "d", "parent": None,
+             "evidence": ["00-description.md"]}], "edges": []})}
+
+    _orig3 = agent_core.call_llm
+    agent_core.call_llm = _fake_call3
+    _seen3: list = []
+    try:
+        _s3 = agent_core.Session("d", [("00-description.md", "The service must store approvals.")],
+                                 {"mode": "live", "max_repairs": 1})
+        _s3.emit = lambda kind, text: _seen3.append((kind, text))
+        _g3 = _s3.ask("design the architecture", include_files=True)
+        _ok3 = (any("tool `req_extract`" in t for _k, t in _seen3)
+                and (_g3.get("nodes") or [{}])[0].get("id") == "sys://d")
+    finally:
+        agent_core.call_llm = _orig3
+    check("R11/A5 the agent can extract requirements from documents", _ok3,
+          f"calls={_calls3['n']} events={[t for _k, t in _seen3][:4]}")
+
+    # R11/A6 - tool permissions: a tool outside `allowed_tools` is refused
+    _calls4 = {"n": 0}
+
+    def _fake_call4(_llm, _messages):
+        _calls4["n"] += 1
+        if _calls4["n"] == 1:
+            return {"content": '{"tool": "list", "args": {}}'}
+        return {"content": json.dumps({"nodes": [
+            {"id": "system://p", "type": "System", "name": "p", "parent": None, "evidence": ["a.py"]}],
+            "edges": []})}
+
+    _orig4 = agent_core.call_llm
+    agent_core.call_llm = _fake_call4
+    _seen4: list = []
+    try:
+        _s4 = agent_core.Session("p", [("a.py", "x")],
+                                 {"mode": "live", "max_repairs": 1, "allowed_tools": ["read"]})
+        _s4.emit = lambda kind, text: _seen4.append((kind, text))
+        _g4 = _s4.ask("x", include_files=True)
+        _msg_text = " ".join(str(m.get("content") or "") for m in _s4.messages)
+        _ok4 = ("not permitted" in _msg_text and (_g4.get("nodes") or [{}])[0].get("id") == "system://p"
+                and any("denied by policy" in t for _k, t in _seen4))
+    finally:
+        agent_core.call_llm = _orig4
+    check("R11/A6 the agent refuses a tool outside the permission set", _ok4,
+          f"calls={_calls4['n']} events={[t for _k, t in _seen4][:4]}")
+
+    # R11/A6 - an LLM call budget stops a runaway loop
+    _orig5 = agent_core.call_llm
+    agent_core.call_llm = lambda _l, _m: {"content": '{"tool": "list", "args": {}}'}
+    _budget_raised = False
+    try:
+        _s5 = agent_core.Session("b", [("a.py", "x")],
+                                 {"mode": "live", "max_repairs": 0, "max_llm_calls": 1})
+        _s5.emit = lambda *a: None
+        try:
+            _s5.ask("x", include_files=True)
+        except ValueError as exc:
+            _budget_raised = "budget exceeded" in str(exc)
+    finally:
+        agent_core.call_llm = _orig5
+    check("R11/A6 the agent enforces an LLM call budget", _budget_raised, str(_budget_raised))
+
+    # R11/A4 - agent modes select the allowed tool set
+    from backend import runner as _runner
+    check("R11/A4 agent modes restrict the tool set",
+          _runner.mode_tools("reconstruct") is None
+          and _runner.mode_tools("explore") == ["list", "read", "search", "req_extract"]
+          and _runner.mode_tools("nonsense") is None,
+          str(_runner.MODE_TOOLS))
+
+    # R11/A4++ - parallel aspect subagents merge serially and safely (deterministic)
+    from backend import parallel as _parallel
+    from backend.aspect_pass import enforce_aspect
+    from backend.metamodel import ASPECTS as _ASPEC
+    from backend.graph_schema import validate_graph as _vg
+    pbase = {"nodes": [
+        {"id": "system://p", "type": "System", "name": "p", "parent": None},
+        {"id": "component://p/a", "type": "Component", "name": "a", "parent": "system://p"}], "edges": []}
+
+    def _p_run_one(aspect):
+        if aspect == "data":
+            return {"nodes": pbase["nodes"] + [{"id": "data://p/Order", "type": "DataEntity",
+                    "name": "Order", "parent": "component://p/a", "evidence": ["x.py"]}], "edges": []}
+        if aspect == "interface":
+            return {"nodes": pbase["nodes"] + [{"id": "iface://p/api", "type": "Interface",
+                    "name": "api", "parent": "component://p/a", "evidence": ["x.py"]}], "edges": []}
+        raise RuntimeError("subagent boom")
+
+    def _p_merge(g, aspect, candidate):
+        merged_g, rep = enforce_aspect(g, candidate, aspect, _ASPEC, max_nodes=0)
+        return (merged_g, rep) if _vg(merged_g)["ok"] else (g, {"added_nodes": []})
+
+    pg, preps = _parallel.run_aspects_parallel(
+        pbase, ["data", "interface", "behavior"], _p_run_one, _p_merge, max_workers=3)
+    pids = {n["id"] for n in pg["nodes"]}
+    check("R11/A4 parallel aspect subagents merge validated aspects in order",
+          "data://p/Order" in pids and "iface://p/api" in pids and _vg(pg)["ok"]
+          and "behavior" not in preps and set(preps) == {"data", "interface"},
+          f"ids={sorted(pids)} reports={sorted(preps)}")
+
+    put_config({"context": {"aspect_parallel": True}})
+    _, cfg_par = req("GET", "/api/config")
+    check("R11/A4 aspect_parallel is configurable (round-trip)",
+          (cfg_par.get("context") or {}).get("aspect_parallel") is True,
+          str(cfg_par.get("context"))[:120])
+    put_config({"context": {"aspect_parallel": False}})
+
+    # PRJ - a project can be deleted (its models are kept)
+    _, pj = req("POST", "/api/projects", {"name": "tempdel"})
+    pj_id = (pj.get("project") or {}).get("id")
+    st_dj, dj = req("DELETE", f"/api/projects/{pj_id}")
+    _, listing_after = req("GET", "/api/projects")
+    gone = pj_id not in [p.get("id") for p in (listing_after.get("projects") or [])]
+    check("PRJ a project can be deleted", st_dj == 200 and dj.get("ok") is True and gone,
+          f"{st_dj} {dj} gone={gone}")
+    st_404, _ = req("DELETE", "/api/projects/nope-nope")
+    check("PRJ deleting an unknown project is 404", st_404 == 404, str(st_404))
 
     # Ф2.3/Ф2.4 - aggregation interfaces + requirement coverage
     spectest = {"nodes": [
@@ -551,6 +799,108 @@ def main() -> int:
         stub_srv.server_close()
     put_config({"llm": {"mode": "mock"}, "agent": {"runner": "local"},
                 "context": {"compare_docs": False, "extract_aspects": True}})
+
+    # R11/A4 - the agent tool loop runs end-to-end in a real reconstruction:
+    # a stub LLM asks for the `list` tool and then answers with the graph.
+    class _ToolStubLLM(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            try:
+                req = json.loads(raw or b"{}")
+            except json.JSONDecodeError:
+                req = {}
+            texts = " ".join(str(m.get("content") or "") for m in (req.get("messages") or []))
+            if "Tool `" in texts:
+                content = json.dumps({"nodes": [
+                    {"id": "system://s", "type": "System", "name": "s", "parent": None,
+                     "evidence": ["svc.py"]}], "edges": []})
+            else:
+                content = json.dumps({"tool": "list", "args": {}})
+            body = json.dumps({"choices": [{"message": {"role": "assistant", "content": content}}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):  # noqa: D401
+            return
+
+    tool_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _ToolStubLLM)
+    threading.Thread(target=tool_srv.serve_forever, daemon=True).start()
+    put_config({"llm": {"base_url": f"http://127.0.0.1:{tool_srv.server_address[1]}/v1",
+                        "api_key": "", "model": "stub", "mode": "live", "timeout": 30},
+                "agent": {"runner": "local"},
+                "context": {"compare_docs": False, "extract_aspects": False,
+                            "aspect_passes": False, "reconcile_report": False, "reconcile_fix": False}})
+    try:
+        snap_tool, events_tool = run_and_wait(REPO, "builtin", timeout=90)
+        tool_texts = [e.get("text", "") for e in events_tool]
+        check("R11/A4 the agent tool loop runs end-to-end in a real run",
+              snap_tool.get("status") == "done" and any("tool `list`" in t for t in tool_texts),
+              str([t for t in tool_texts if "tool `" in t][:2])[:200])
+    finally:
+        tool_srv.shutdown()
+        tool_srv.server_close()
+    put_config({"llm": {"mode": "mock"}, "agent": {"runner": "local"},
+                "context": {"compare_docs": False, "extract_aspects": True}})
+
+    # R11/A5 - design from a description uses the tool harness (`req_extract`)
+    design_repo = pathlib.Path(tempfile.mkdtemp(prefix="archide-design-"))
+    (design_repo / "00-description.md").write_text("The service must store approvals and expose an API.")
+
+    class _DesignToolStub(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            try:
+                req = json.loads(raw or b"{}")
+            except json.JSONDecodeError:
+                req = {}
+            texts = " ".join(str(m.get("content") or "") for m in (req.get("messages") or []))
+            if "Tool `" in texts:
+                content = json.dumps({"nodes": [
+                    {"id": "sys://d", "type": "System", "name": "d", "parent": None,
+                     "evidence": ["00-description.md"]}], "edges": []})
+            else:
+                content = json.dumps({"tool": "req_extract", "args": {}})
+            body = json.dumps({"choices": [{"message": {"role": "assistant", "content": content}}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):  # noqa: D401
+            return
+
+    design_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _DesignToolStub)
+    threading.Thread(target=design_srv.serve_forever, daemon=True).start()
+    put_config({"llm": {"base_url": f"http://127.0.0.1:{design_srv.server_address[1]}/v1",
+                        "api_key": "", "model": "stub", "mode": "live", "timeout": 30},
+                "agent": {"runner": "local"},
+                "context": {"compare_docs": False, "design_from_docs": True, "extract_aspects": False,
+                            "aspect_passes": False, "reconcile_report": False, "reconcile_fix": False}})
+    try:
+        snap_dsn, events_dsn = run_and_wait(str(design_repo), "builtin", timeout=90)
+        dsn_texts = [e.get("text", "") for e in events_dsn]
+        check("R11/A5 a design run uses the tool harness",
+              snap_dsn.get("status") == "done" and any("tool `req_extract`" in t for t in dsn_texts),
+              str([t for t in dsn_texts if "tool `" in t][:2])[:200])
+    finally:
+        design_srv.shutdown()
+        design_srv.server_close()
+        shutil.rmtree(design_repo, ignore_errors=True)
+    put_config({"llm": {"mode": "mock"}, "agent": {"runner": "local"},
+                "context": {"compare_docs": False, "extract_aspects": True}})
+
+    # R11/A6 - the scripted provider returns scripted replies in order (unit)
+    _script_llm = {"mode": "script", "script": ["a", {"x": 1}]}
+    _sr1 = agent_core.call_llm(_script_llm, [])
+    _sr2 = agent_core.call_llm(_script_llm, [])
+    _sr3 = agent_core.call_llm(_script_llm, [])
+    check("R11/A6 the scripted provider returns scripted replies in order",
+          _sr1.get("content") == "a" and json.loads(_sr2.get("content")) == {"x": 1}
+          and _sr3.get("content") == "", f"{_sr1} {_sr2} {_sr3}")
 
     # Ф3.5 - sequential, per-aspect reconstruction: a stub LLM answers the base
     # pass with a small structural graph and every aspect pass by echoing the
@@ -1733,6 +2083,15 @@ def main() -> int:
     try:
         st_o, _h, _c, _b = req_cookies("GET", "/api/agents")
         check("Ф12.1 без сессии защищённый API отвечает 401", st_o == 401, str(st_o))
+
+        # R11/A1: the stateless formal-validator tool stays reachable to the
+        # reconstruction agent (sandbox, no OIDC session) — the single oracle.
+        st_v, _hv, _cv, vb = req_cookies("POST", "/api/validate", {"graph": {"nodes": [
+            {"id": "sys://x", "type": "System", "name": "x", "parent": None, "evidence": ["a"]}]}})
+        vbody = json.loads(vb or b"{}")
+        check("R11/A1 stateless /api/validate доступен агенту без сессии",
+              st_v == 200 and (vbody.get("validation") or {}).get("ok") is True,
+              f"{st_v} {str(vb)[:120]}")
 
         st_l, lh, lc, _b = req_cookies("GET", "/auth/login")
         loc = lh.get("Location") or ""

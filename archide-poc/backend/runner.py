@@ -27,6 +27,19 @@ from . import agents, config as config_mod, gateway, runtime, sandbox
 from .compress import compress
 from .context import collect_files
 from .merge import merge_graphs
+from .seed import seed_structure
+
+# R11/A4: agent modes. `None` -> all tools; a list restricts the tool set.
+MODE_TOOLS = {
+    "reconstruct": None,
+    "design": None,
+    "explore": ["list", "read", "search", "req_extract"],
+    "verify": ["list", "read", "search"],
+}
+
+
+def mode_tools(mode: str):
+    return MODE_TOOLS.get(str(mode or "reconstruct"), None)
 from .prompt import build_aspect_prompt, build_design_prompt, build_prompt
 from .runtime import CancelledError
 
@@ -100,12 +113,76 @@ def _constraints(ctx_cfg: dict, files: int) -> dict:
     }
 
 
+def _run_aspect_passes_parallel(agent, repo_path, code_files, graph, ctx_cfg, llm, cfg, run, emit,
+                                max_repairs, output_path):
+    """R11/A4++: run aspect subagents in parallel, merge serially through the gate."""
+    from .aspect_pass import enforce_aspect, graph_summary, select_files
+    from .graph_schema import validate_graph
+    from .metamodel import ANCHORS, ASPECTS
+    from .parallel import run_aspects_parallel
+
+    max_nodes = int(ctx_cfg.get("aspect_max_nodes", 0) or 0)
+    skip_existing = bool(ctx_cfg.get("aspect_skip_existing", True))
+    skip_min = int(ctx_cfg.get("aspect_skip_min", 1) or 1)
+    workers = int(ctx_cfg.get("aspect_workers", 4) or 4)
+
+    aspects: list[str] = []
+    prompts: dict[str, str] = {}
+    for aspect in ctx_cfg.get("aspect_list") or []:
+        spec = ASPECTS.get(aspect)
+        if not spec:
+            emit("error", f"aspect pass `{aspect}` skipped: unknown aspect")
+            continue
+        existing = sum(1 for n in graph.get("nodes") or [] if n.get("type") in set(spec["node_types"]))
+        if skip_existing and existing >= skip_min:
+            emit("status", f"aspect `{aspect}`: already covered ({existing} element(s)), skipped")
+            continue
+        anchors = {t: sorted(ANCHORS.get(t) or []) for t in spec["node_types"] if ANCHORS.get(t)}
+        relevant = select_files(aspect, code_files, int(ctx_cfg.get("max_chars", 400000) or 400000))
+        prompts[aspect] = build_aspect_prompt(repo_path.name, aspect, spec["node_types"],
+                                              spec.get("edge_types") or [], anchors,
+                                              graph_summary(graph, aspect, ASPECTS), max_repairs,
+                                              relevant_sources=relevant)
+        aspects.append(aspect)
+
+    def run_one(aspect: str):
+        emit("status", f"aspect pass `{aspect}`: reconstructing (parallel)…")
+        sub = LocalSession(agent, repo_path.name, code_files, cfg, run, emit)
+        try:
+            candidate, _meta = _run_pass(agent, f"aspect:{aspect}", repo_path.name, code_files,
+                                         _constraints(ctx_cfg, len(code_files)), max_repairs, None,
+                                         llm, "local", cfg, run, emit, prompt=prompts[aspect], session=sub)
+            return candidate
+        finally:
+            try:
+                sub.close()
+            except Exception:  # noqa: BLE001 - closing is best-effort
+                pass
+
+    def merge(current, aspect, candidate):
+        merged, report = enforce_aspect(current, candidate, aspect, ASPECTS, max_nodes=max_nodes)
+        if not validate_graph(merged)["ok"]:
+            emit("error", f"aspect pass `{aspect}` rejected (invalid graph)")
+            return current, {"added_nodes": [], "added_edges": [], "skipped": [], "capped": []}
+        emit("status", f"aspect `{aspect}`: +{len(report['added_nodes'])} nodes, "
+                       f"+{len(report['added_edges'])} edges")
+        return merged, report
+
+    graph, _reports = run_aspects_parallel(graph, aspects, run_one, merge, max_workers=workers, on_event=emit)
+    return graph
+
+
 def _run_aspect_passes(agent, repo_path, code_files, graph, ctx_cfg, llm, runner, cfg, run, emit,
                        max_repairs, output_path, session=None):
     """Reconstruct each remaining aspect as its own small, checked step (Ф3.5)."""
     from .aspect_pass import enforce_aspect, graph_summary, select_files
     from .graph_schema import validate_graph
     from .metamodel import ANCHORS, ASPECTS
+
+    # R11/A4++: opt-in parallel subagents (local runner only; default is sequential)
+    if ctx_cfg.get("aspect_parallel") and session is not None and runner != "docker":
+        return _run_aspect_passes_parallel(agent, repo_path, code_files, graph, ctx_cfg, llm, cfg, run,
+                                           emit, max_repairs, output_path)
 
     max_nodes = int(ctx_cfg.get("aspect_max_nodes", 0) or 0)
     skip_existing = bool(ctx_cfg.get("aspect_skip_existing", True))
@@ -219,6 +296,10 @@ def _report_reconciliation(graph: dict, emit) -> None:
     metrics = aspect_metrics(graph)
     orphans = sum(m["orphans"] for m in metrics.values())
     no_evidence = sum(m["without_evidence"] for m in metrics.values())
+    # R11/A3.2: a deterministic coverage-driven plan (what to reconstruct next)
+    steps = merge_mod.next_steps(graph)
+    if steps:
+        emit("status", "next steps: " + " · ".join(steps[:5]))
     if not orphans and not no_evidence:
         emit("status", "reconciliation: every element has a relationship and evidence")
         return
@@ -275,6 +356,10 @@ def reconstruct(repo: str, agent_id: str, cfg: dict, run=None, options: dict | N
 
         llm = dict(cfg.get("llm", {}))
         llm["max_repairs"] = max_repairs
+        # R11/A4: the agent mode selects the allowed tool set (default: all)
+        mode = str((options or {}).get("mode") or "reconstruct")
+        llm["allowed_tools"] = mode_tools(mode)
+        emit("status", f"agent mode: {mode}")
 
         # ---- pass 1: reconstruct from source code (or design from documents)
         emit("status", "collecting source files…")
@@ -298,6 +383,12 @@ def reconstruct(repo: str, agent_id: str, cfg: dict, run=None, options: dict | N
             f"{code_report['files_out']} files, "
             f"{code_report['original_chars']}->{code_report['final_chars']} chars",
         )
+        # R11/A1.3: a deterministic structural floor from the repository, used as
+        # the base graph if the agent returns nothing (and as a prior for live runs).
+        seed_graph = None
+        if not design_mode:
+            seed_graph = seed_structure(raw_code_files, prefix=repo_path.name)
+            emit("status", f"seed: {len(seed_graph['nodes'])} structural element(s) from the repository")
         if runner != "docker" and agent["kind"] != "builtin":
             raise ValueError(f"agent `{agent['id']}` requires the docker runner")
         # one agent session per material set (Ф3.10): the sources go once, every
@@ -326,6 +417,9 @@ def reconstruct(repo: str, agent_id: str, cfg: dict, run=None, options: dict | N
                 max_repairs, output_path, llm, runner, cfg, run, emit, session=session, include_files=True,
                 prompt=base_prompt,
             )
+            if seed_graph is not None and not (graph.get("nodes") or []):
+                graph = seed_graph
+                emit("status", "base pass returned no elements — the seeded structure is used as the floor")
 
         if not resumed and ctx_cfg.get("extract_aspects", True):
             from .extract import augment_graph
@@ -512,6 +606,7 @@ class DockerSession:
             "ARCHIDE_MAX_REPAIRS": str(agent_cfg.get("max_repairs", 3)),
             "ARCHIDE_MAX_CONTEXT": str(self.llm.get("max_context_chars", 0)),
             "ARCHIDE_VALIDATE_URL": f"{base}/api/validate",
+            "ARCHIDE_GRAPH_URL": f"{base}/api/graph/apply",
             "LLM_BASE_URL": f"{base}/llm/v1",
             "LLM_API_KEY": self.lease,
             "LLM_MODEL": str(self.llm.get("model", "")),

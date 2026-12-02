@@ -116,6 +116,8 @@ body {
 .statusbar .sb-valid { margin-left: auto; }
 .statusbar .sb-valid.ok { color: var(--accent); }
 .statusbar .sb-valid.err { color: var(--danger, #e5534b); }
+/* R11/A6: agent tool events are highlighted in the activity log */
+.activity .ev.tool { color: var(--accent); font-weight: 600; }
 .modal {
   position: fixed; inset: 0; z-index: 60;
   background: rgba(0, 0, 0, 0.55);

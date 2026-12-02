@@ -64,18 +64,16 @@ validation, debugging and tooling.
   unreachable. Instead: an **easily extensible graph** with simple rules, whose
   consistency is **checked and maintained by the agent** in an
   "observe → divergence → correct" loop. Not a perfect base construct, but a
-  **dynamically stabilised** one (see `docs/Concept.md` §0.1).
+  **dynamically stabilised** one.
 - **One graph, not a pile of documents.** In a document-centric model the same
   meaning is duplicated and drifts apart; in a graph model the entity exists once
   and everything else is a reference.
 - **A system of subgraphs.** Spine, aspects, aggregates, projections, slices,
   versions and external evidence are all subgraphs of one graph, related by the
-  algebra `merge · common · minus · view · slice · agg · pin · changes`
-  (see `docs/Concept.md` §2).
+  algebra `merge · common · minus · view · slice · agg · pin · changes`.
 - **Spine (C4) + aspects.** C4 is the structural identity
   (System→Container→Component→Module). Behaviour, data, interfaces, processes,
-  access and security are orthogonal **aspects** stretched over the same spine
-  (see `docs/Concept.md` §4).
+  access and security are orthogonal **aspects** stretched over the same spine.
 - **Projections, not artefacts.** A diagram or a specification is computed from the
   model — so it cannot "drift away" from it.
 - **Agents work over bounded slices.** A bounded context slice is generated from the
@@ -84,65 +82,23 @@ validation, debugging and tooling.
   the **documentation**; the divergences (deviations) are shown explicitly together
   with their source.
 - **Machine-enforced rigour, not discipline.** A closed metamodel + a validator + a
-  repair loop; unforgeable traceability markers (see `docs/Concept.md` §11).
+  repair loop; unforgeable traceability markers.
 
-In depth: [`docs/Concept.md`](docs/Concept.md) · System architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · Scenarios: [`docs/SCENARIOS.md`](docs/SCENARIOS.md) · Roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md).
-
-An English version of the architect guides:
-[`docs/ARCHITECT_GUIDE.en.md`](docs/ARCHITECT_GUIDE.en.md) ·
-[`docs/ARCHITECT_GUIDE_UI.en.md`](docs/ARCHITECT_GUIDE_UI.en.md) ·
-[`docs/RECONSTRUCTION_GUIDE.en.md`](docs/RECONSTRUCTION_GUIDE.en.md).
+In depth: starting concept — [`docs/releases/r0-prototype/STARTING_CONCEPT.md`](docs/releases/r0-prototype/STARTING_CONCEPT.md) · releases from prototype to current — [`docs/RELEASES.md`](docs/RELEASES.md) · architecture decisions — [`docs/adr/`](docs/adr/README.md).
 
 ## Documentation
 
-The architecture documents (all under `docs/`; the guides also have Russian
-originals):
-
 | Document | What it covers |
 |---|---|
-| [`docs/Concept.md`](docs/Concept.md) | **concept**: why ArchIDE exists, the system of subgraphs, spine and aspects, rigour, RAG, agent experience · [RU](docs/Concept.md) |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | **system architecture**: containers and components, flows, PoC modules, current state |
-| [`docs/SCENARIOS.md`](docs/SCENARIOS.md) | working scenarios and their test coverage |
-| [`docs/ROADMAP.md`](docs/ROADMAP.md) | roadmap by phase |
-| [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) | implementation plan: tasks and statuses |
-| [`docs/ARCHITECT_GUIDE.en.md`](docs/ARCHITECT_GUIDE.en.md) | architect guide: two scenarios (repository / from scratch) and the API |
-| [`docs/ARCHITECT_GUIDE_UI.en.md`](docs/ARCHITECT_GUIDE_UI.en.md) | the same, UI-only, with screenshots |
-| [`docs/RECONSTRUCTION_GUIDE.en.md`](docs/RECONSTRUCTION_GUIDE.en.md) | a full reconstruction run of a real project across all aspects |
-| [`docs/UI_REDESIGN.md`](docs/UI_REDESIGN.md) | the interface redesign proposal (Russian) |
-| [`docs/PLATFORM_MIGRATION_PLAN.md`](docs/PLATFORM_MIGRATION_PLAN.md) | plan for deploying ArchIDE on the farm platform (Russian) |
-| [`docs/EXAMPLE_GUIDE.md`](docs/EXAMPLE_GUIDE.md) | the **ApprovalHub example**: all C4 levels and all aspects (Russian) |
-
-## Screenshots
-
-A graph-first interface: a canvas in C4 notation with **view sub-tabs** (C4 + one
-per aspect), a collapsible **C4 entity tree**, drag-and-drop placement with a
-saved layout, and the agent chat in the bottom panel. All the images are current
-(`docs/screens/`) and were taken on real runs; the step-by-step walkthrough is in
-[`docs/ARCHITECT_GUIDE_UI.en.md`](docs/ARCHITECT_GUIDE_UI.en.md).
-
-**C4 view** — elements follow the notation (containers with a header band, external
-systems with a dashed border), edges run border to border with an arrow and a type
-label:
-
-![Overview](docs/screens/01-overview.png)
-
-**Aspect sub-tabs and the C4 tree** — an aspect opens as its own view for the
-selected element, not as a layer on top of the C4 canvas:
-
-![Aspect sub-tab](docs/screens/20-views.png)
-
-**Canvas layout** — automatic groupings and manual dragging:
-
-![Automatic layout](docs/screens/21-layout.png)
-
-**Architecture synthesis from a chat description** — a single paragraph of
-requirements produced a real architecture (live run, `runner=docker`):
-
-![Synthesis in the chat](docs/screens/22-synthesis-chat.png)
-![Synthesised graph](docs/screens/23-synthesis-graph.png)
-
-The remaining images (element inspector, aspect lens, palette, report, templates,
-validation, documentation, acceptance) are in `docs/screens/`.
+| [`docs/RELEASES.md`](docs/RELEASES.md) | **releases (index)**: R0 → previous (R9) → current (R10) → planned (R11) |
+| [`docs/releases/`](docs/releases/r11-internal-agent/ARCHITECTURE.md) | **per-release directory**: `ARCHITECTURE.md`, `IMPLEMENTATION.md`, `NOTES.md` (R0…R11) |
+| [`docs/releases/r0-prototype/STARTING_CONCEPT.md`](docs/releases/r0-prototype/STARTING_CONCEPT.md) | **starting concept (R0)**: the original idea |
+| [`docs/adr/README.md`](docs/adr/README.md) | **architecture decision records (ADR)** |
+| [`docs/GRAPH_MODEL.md`](docs/GRAPH_MODEL.md) | **graph model**: organisation, reconstruction, validation, synthesis; RAG integration and data trustworthiness (Russian) |
+| [`docs/PRODUCT_CONCEPT.md`](docs/PRODUCT_CONCEPT.md) | **full product concept** and the staged development logic (Russian) |
+| [`docs/RECONSTRUCTION_AGENT.md`](docs/RECONSTRUCTION_AGENT.md) | **reconstruction agent**: prompts, error detection/fixing, correcting human edits (Russian) |
+| [`docs/INTERNAL_AGENT_CONCEPT.md`](docs/INTERNAL_AGENT_CONCEPT.md) | **new internal agent concept**: an ACI harness for graph/reconstruction/synthesis (Russian) |
+| [`archide-poc/README.md`](archide-poc/README.md) | PoC README: run, sandbox, gateway, agents |
 
 ## Current state (PoC)
 
@@ -163,8 +119,8 @@ Implemented in `archide-poc/`:
 - **UI:** the graph level by level over C4, breadcrumbs, zoom in/out, source
   switching (all/code/docs), a self-contained SVG renderer.
 
-Not implemented yet (see the roadmap): the model as a store/editor, aspects,
-referential actions/transactions/impact, signed markers, the conformance layer.
+Not implemented yet (see [`docs/RELEASES.md`](docs/RELEASES.md) and the ADRs): parts
+flagged as unfinished in the releases.
 
 ## Quick start
 
@@ -186,7 +142,7 @@ UI demo without a server: open `archide-poc/frontend/index.html?demo=1`
 
 ## Tests (e2e)
 
-End-to-end tests of the scenarios (`docs/SCENARIOS.md`) in two modes — **API** and
+End-to-end tests in two modes — **API** and
 **browser** (headless Chrome, real user actions) — deterministic (mock/local +
 stub docker, no real Docker or LLM):
 
@@ -196,31 +152,21 @@ bash tests/run_e2e.sh      # API + browser; prints E2E RESULT: PASS|FAIL
 
 After any sufficiently large change the e2e run is mandatory (see [`AGENTS.md`](AGENTS.md)).
 
-## Roadmap (short)
+## Releases (short)
 
-`Ф0` PoC (agent environment, partial) → `Ф1` sandbox productisation → `Ф2` a
-universal architecture model → `Ф3` full reconstruction from code and
-documentation (with validation) → `Ф4` model editing and automatic consistency →
-`Ф5` code generation and validation from the model.
-
-In full: [`docs/ROADMAP.md`](docs/ROADMAP.md).
+The project's history as a series of releases — from prototype (`R0`) to the
+current version (`R10`; `R11` planned): [`docs/RELEASES.md`](docs/RELEASES.md). Decisions —
+[`docs/adr/`](docs/adr/README.md).
 
 ## Repository layout
 
 ```
 README.md            start page (Russian) · README.en.md — this English version
 AGENTS.md            mandatory rules for the agent (e2e, tests, agreement)
-docs/                the architecture documents (see "Documentation" above)
-  Concept.md         the concept (a system of subgraphs: spine, aspects, versions, RAG, markers) + .en.md
-  ARCHITECTURE.md    the architecture of the whole system + .en.md
-  SCENARIOS.md       the main working scenarios
-  ROADMAP.md         roadmap
-  IMPLEMENTATION_PLAN.md  phased implementation plan (tasks and statuses)
-  ARCHITECT_GUIDE.md      architect guide (repository / from scratch, API) + .en.md
-  ARCHITECT_GUIDE_UI.md   UI walkthrough with screenshots + .en.md
-  RECONSTRUCTION_GUIDE.md walkthrough of a full real-project run + .en.md
-  UI_REDESIGN.md     the interface redesign proposal
-  screens/           UI screenshots used by the architect guides
+docs/                project documentation
+  RELEASES.md          release index (see docs/releases/)
+  releases/            one directory per release: ARCHITECTURE.md · IMPLEMENTATION.md · NOTES.md
+  adr/                 architecture decision records (ADR-0001…0015)
 tests/               end-to-end tests (API + browser) + the run_e2e.sh orchestrator
 archide-poc/         the working PoC (server, agents, UI)
   server.py          stdlib HTTP: UI + API + sandbox + LLM gateway

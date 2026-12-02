@@ -1,5 +1,5 @@
 # Значения для платформы `farm` (онбординг тенанта, см.
-# docs/PLATFORM_MIGRATION_PLAN.md).
+# docs/adr/ADR-0014-gitops-deploy-farm.md).
 #
 # Тенант живёт в `t-archide-app`, приложение разворачивается ArgoCD
 # (AppProject `tenant-archide`) из `deploy/tenant/`. Платформенные ресурсы

@@ -1,0 +1,76 @@
+# ArchIDE — релизы (индекс)
+
+История проекта как **последовательность релизов**. У каждого релиза — свой каталог
+`docs/releases/<версия>/` с подробными **ARCHITECTURE.md**, **IMPLEMENTATION.md**,
+**NOTES.md** и связанными документами. Решения — в [`adr/`](adr/README.md).
+
+## Таймлайн
+
+```mermaid
+graph LR
+  R0["R0 Прототип<br/>2026-10-23"] --> R1["R1 Среда агентов"]
+  R1 --> R2["R2 Модель и аспекты"]
+  R2 --> R3["R3 Реконструкция"]
+  R3 --> R4["R4 Правка"]
+  R4 --> R5["R5 Генерация"]
+  R5 --> R6["R6 Опыт/RAG/синтез/проекты"]
+  R6 --> R7["R7 Развёртывание"]
+  R7 --> R8["R8 Платформа farm"]
+  R8 --> R9["R9 Визуал+пример<br/>= предыдущая версия"]
+  R9 --> R10["R10 UI-редизайн<br/>= текущая версия"]
+  R10 --> R11["R11 Внутренний агент (ACI)<br/>= в работе"]
+```
+
+## Индекс релизов
+
+| Релиз | Дата | Фаза | Каталог | Кратко |
+|---|---|---|---|---|
+| R0 | 2026-10-23 | Ф0 | [`r0-prototype`](releases/r0-prototype/ARCHITECTURE.md) | концепция + прототип «репозиторий → граф» |
+| R1 | 2026-10-24 | Ф1 | [`r1-agent-environment`](releases/r1-agent-environment/ARCHITECTURE.md) | песочница, шлюз (lease), агенты, запуски, том |
+| R2 | 2026-10-24 | Ф2 | [`r2-model-and-aspects`](releases/r2-model-and-aspects/ARCHITECTURE.md) | модель-хранилище, метамодель, аспекты, срезы |
+| R3 | 2026-10-24 | Ф3 | [`r3-reconstruction`](releases/r3-reconstruction/ARCHITECTURE.md) | реконструкция код+доки, аспект-проходы |
+| R4 | 2026-10-24 | Ф4 | [`r4-editing`](releases/r4-editing/ARCHITECTURE.md) | правка через gate, непротиворечивость |
+| R5 | 2026-10-24 | Ф5 | [`r5-generation`](releases/r5-generation/ARCHITECTURE.md) | артефакты, метки, конформанс, приёмка |
+| R6 | 2026-10-28 | Ф6–Ф11 | [`r6-experience-rag`](releases/r6-experience-rag/ARCHITECTURE.md) | опыт, RAG, синтез, проекты, UI аспектов |
+| R7 | 2026-10-30 | — | [`r7-deployment`](releases/r7-deployment/ARCHITECTURE.md) | образ станции + Helm |
+| R8 | 2026-11-05/06 | Ф12 | [`r8-platform-farm`](releases/r8-platform-farm/ARCHITECTURE.md) | тенант farm: OIDC, метрики, GitOps |
+| **R9** | 2026-11-07/08 | — | [`r9-visual-example`](releases/r9-visual-example/ARCHITECTURE.md) | **предыдущая версия**: визуал C4 + пример MLScan |
+| **R10** | 2026-11-27/28 | Ф9/UI | [`r10-ui-redesign`](releases/r10-ui-redesign/ARCHITECTURE.md) | **текущая версия**: области работы, консоль, split; проекты Close/Delete |
+| **R11** | 2026-11-30 | Ф3/Ф11 | [`r11-internal-agent`](releases/r11-internal-agent/ARCHITECTURE.md) | **в работе (A1 ✓ A2 ✓ A3 ✓; A4–A6)**: ACI tool-loop + режимы/permissions/бюджет/scripted + e2e; сид; план покрытия; метрики; подсветка tool-событий; параллельные subagents (настройка) |
+
+## Что в каждом каталоге
+
+- **`ARCHITECTURE.md`** — архитектура версии (компоненты, данные, потоки, границы).
+- **`IMPLEMENTATION.md`** — реализация (модули, функции, эндпоинты, хранилище, тесты).
+- **`NOTES.md`** — цель/объём/решения (ADR)/свидетельства.
+- У R0 — [`STARTING_CONCEPT.md`](releases/r0-prototype/STARTING_CONCEPT.md) (стартовая концепция).
+
+## Стартовая идея
+
+[`STARTING_CONCEPT.md`](releases/r0-prototype/STARTING_CONCEPT.md) — исходная концепция (R0).
+
+## Модель и RAG
+
+[`GRAPH_MODEL.md`](GRAPH_MODEL.md) — внерелизное описание графовой модели, её работы
+(реконструкция/валидация/синтез) и интеграции с RAG (достоверность данных).
+
+## Концепция и агент
+
+- [`PRODUCT_CONCEPT.md`](PRODUCT_CONCEPT.md) — полная концепция продукта и логика
+  реализации по этапам.
+- [`RECONSTRUCTION_AGENT.md`](RECONSTRUCTION_AGENT.md) — как работает агент реконструкции:
+  промпты, обнаружение/исправление ошибок, коррекция неверных правок человека.
+- [`INTERNAL_AGENT_CONCEPT.md`](INTERNAL_AGENT_CONCEPT.md) — концепт нового внутреннего
+  агента: ACI-харнесс под граф/реконструкцию/синтез.
+
+## Ближайшие шаги
+
+- **R10 (текущий, UI):** завершить области — **UX-B** (Reconstruct), **UX-C** (Design),
+  **UX-D** (Edit), **UX-E** (доводка); затем публикация релиза (образ + GitOps).
+- **R11 (план, агент):** **A1** ACI-каркас + единый формализованный валидатор; **A2**
+  детерминированный сид графа; **A3** coverage-loop; **A4** subagents/параллель; **A5**
+  синтез; **A6** доводка (permissions/метрики/scripted-тесты).
+
+## Решения
+
+[`adr/`](adr/README.md) — архитектурные решения (ADR-0001…0016), общие для релизов.

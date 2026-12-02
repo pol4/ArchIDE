@@ -1,0 +1,183 @@
+"""Deterministic structure seeder (R11/A2).
+
+Builds a C4 skeleton (**System → Container → Component → Module**) from a set of
+repository files purely heuristically — no LLM. It gives the reconstruction a
+stable, evidence-backed floor that the agent then refines, and it is exposed as
+the stateless ACI tool ``POST /api/seed``.
+
+Rules (all deterministic):
+
+* the root is a single ``System`` named after the project prefix;
+* a **Container** is a directory that carries a build/package manifest
+  (``package.json``, ``pyproject.toml``, ``go.mod``, ``Dockerfile``, …); if no
+  manifest is found, a single container holds the sources;
+* a **Component** is a first-level package under a container that contains source
+  files;
+* a **Module** is a source file (bounded by ``max_modules``);
+* every element carries ``evidence`` (the file path that justified it), so the
+  result already satisfies the metamodel anchor rules.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+MANIFESTS = {
+    "package.json", "pyproject.toml", "requirements.txt", "setup.py", "go.mod",
+    "pom.xml", "build.gradle", "cargo.toml", "composer.json", "gemfile",
+    "dockerfile", "docker-compose.yml", "docker-compose.yaml",
+    "pipfile", "poetry.lock",
+}
+SOURCE_EXT = {
+    ".py", ".js", ".ts", ".tsx", ".jsx", ".mjs", ".cjs", ".java", ".go", ".rs",
+    ".rb", ".php", ".cs", ".kt", ".swift", ".scala", ".c", ".h", ".cpp", ".hpp",
+}
+SKIP_DIRS = {
+    "node_modules", ".git", "dist", "build", "out", "venv", ".venv",
+    "__pycache__", "target", "vendor", ".idea", ".vscode", ".mypy_cache",
+    ".pytest_cache", ".next", ".turbo", "coverage", ".cache",
+}
+
+_PY_IMPORT = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))", re.M)
+_JS_IMPORT = re.compile(r"(?:from\s+|require\(\s*)['\"]([^'\"]+)['\"]")
+
+
+def _imports(content: str) -> set[str]:
+    """Module specifiers imported by a source file (Python + JS/TS)."""
+    specifiers: set[str] = set()
+    for a, b in _PY_IMPORT.findall(content or ""):
+        if a:
+            specifiers.add(a)
+        if b:
+            specifiers.add(b)
+    for spec in _JS_IMPORT.findall(content or ""):
+        specifiers.add(spec)
+    return specifiers
+
+
+def _token(spec: str) -> str:
+    """The last symbolic segment of an import specifier (``./db`` → ``db``)."""
+    raw = spec.split("/")[-1]
+    return raw.split(".")[0].lower()
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", str(text).lower()).strip("-") or "app"
+
+
+def _is_source(path: str) -> bool:
+    return Path(path).suffix.lower() in SOURCE_EXT
+
+
+def _skipped(path: str) -> bool:
+    return any(part in SKIP_DIRS for part in Path(path).parts)
+
+
+def _first(paths, root: str) -> str:
+    """The first path that sits under ``root`` (for a container's evidence)."""
+    for path in paths:
+        parent = str(Path(path).parent)
+        if root in ("", "."):
+            return path
+        if parent == root or parent.startswith(root + "/"):
+            return path
+    return paths[0] if paths else ""
+
+
+def seed_structure(files, prefix: str = "app", max_modules: int = 300) -> dict:
+    """Return a deterministic ``{nodes, edges}`` C4 skeleton for ``files``."""
+    files = [(str(p), str(c or "")) for p, c in files]
+    sources = [(p, c) for p, c in files if not _skipped(p) and _is_source(p)]
+    manifests = [(p, c) for p, c in files if Path(p).name.lower() in MANIFESTS]
+
+    root_id = f"sys://{_slug(prefix)}"
+    nodes = [{"id": root_id, "type": "System", "name": prefix, "parent": None, "evidence": []}]
+    edges: list[dict] = []
+    if not sources and not manifests:
+        return {"nodes": nodes, "edges": edges}
+
+    # container roots: directories carrying a manifest; otherwise a single root
+    roots = sorted({str(Path(p).parent) for p, _ in manifests})
+    if not roots:
+        roots = [""]
+
+    def root_of(path: str) -> str:
+        parent = str(Path(path).parent)
+        best = ""
+        for root in roots:
+            if root in ("", "."):
+                candidate = ""
+            else:
+                candidate = root if parent == root or parent.startswith(root + "/") else None
+            if candidate is None:
+                continue
+            if len(candidate) > len(best):
+                best = candidate
+        return best
+
+    containers: list[tuple[str, str]] = []
+    for root in roots:
+        under = [(p, c) for p, c in sources if root_of(p) == root]
+        evidence = [p for p, _ in manifests if str(Path(p).parent) == (root or ".")]
+        name = Path(root).name if root not in ("", ".") else prefix
+        cid = f"container://{_slug(prefix)}/{_slug(name)}"
+        if not evidence:
+            first = _first([p for p, _ in under], root)
+            if first:
+                evidence = [first]
+        nodes.append({"id": cid, "type": "Container", "name": name or prefix,
+                      "parent": root_id, "evidence": evidence[:3]})
+        containers.append((root, cid))
+
+    def container_for(path: str) -> str:
+        root = root_of(path)
+        for r, cid in containers:
+            if r == root:
+                return cid
+        return containers[0][1]
+
+    modules = 0
+    seen_components: dict[str, str] = {}
+    owner_of: dict[str, str] = {}   # source path -> owning Module (or Component) id
+    for path, _ in sources:
+        parent = str(Path(path).parent)
+        rel = parent[len(root_of(path)):].strip("/") if root_of(path) not in ("", ".") else parent
+        comp_name = rel.split("/")[0] if rel and rel not in (".", "") else "core"
+        cid = container_for(path)
+        ckey = f"{cid}|{comp_name}"
+        if ckey not in seen_components:
+            comp_id = f"component://{_slug(prefix)}/{_slug(Path(cid).name)}.{_slug(comp_name)}"
+            seen_components[ckey] = comp_id
+            nodes.append({"id": comp_id, "type": "Component", "name": comp_name,
+                          "parent": cid, "evidence": [path]})
+        comp_id = seen_components[ckey]
+        owner = comp_id
+        if modules < max_modules:
+            mod_id = f"module://{_slug(prefix)}/{_slug(path)}"
+            nodes.append({"id": mod_id, "type": "Module", "name": Path(path).name,
+                          "parent": comp_id, "evidence": [path]})
+            modules += 1
+            owner = mod_id
+        owner_of[path] = owner
+
+    # A2.2: derive `depends_on` edges from imports (deterministic, bounded)
+    stem_index: dict[str, str] = {}
+    for node in nodes:
+        if node["type"] == "Module":
+            stem_index.setdefault(Path(str(node["name"])).stem.lower(), node["id"])
+    comp_index = {str(n["name"]).lower(): n["id"] for n in nodes if n["type"] == "Component"}
+    seen_edges: set[tuple[str, str]] = set()
+    for path, content in sources:
+        owner = owner_of.get(path)
+        if not owner:
+            continue
+        for spec in _imports(content):
+            token = _token(spec)
+            target = stem_index.get(token) or comp_index.get(token)
+            if not target or target == owner or (owner, target) in seen_edges:
+                continue
+            seen_edges.add((owner, target))
+            edges.append({"source": owner, "target": target, "type": "depends_on",
+                          "evidence": [path]})
+
+    return {"nodes": nodes, "edges": edges}

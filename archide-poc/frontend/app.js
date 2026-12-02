@@ -311,6 +311,7 @@ function applyConfig(config) {
   $("compress_at").value = ctx.compress_at != null ? ctx.compress_at : 0.8;
   $("strategy").value = ctx.strategy || "extract";
   $("compare_docs").checked = ctx.compare_docs !== false;
+  if ($("aspect_parallel")) $("aspect_parallel").checked = ctx.aspect_parallel === true;
   if ($("bp_repo")) $("bp_repo").value = (config.repo && config.repo.last) || "";
   updateStatusBar();
 }
@@ -336,6 +337,7 @@ function collectConfig() {
       compress_at: Number($("compress_at").value) || 0,
       strategy: $("strategy").value,
       compare_docs: $("compare_docs").checked,
+      aspect_parallel: $("aspect_parallel") ? $("aspect_parallel").checked : false,
     },
   };
 }
@@ -369,7 +371,8 @@ function appendEvents(events) {
   const stick = $("auto-scroll").checked;
   (events || []).forEach((ev) => {
     const line = document.createElement("div");
-    line.className = "ev " + (ev.type || "log");
+    const isTool = typeof ev.text === "string" && ev.text.startsWith("tool `");
+    line.className = "ev " + (ev.type || "log") + (isTool ? " tool" : "");
     const t = document.createElement("span");
     t.className = "t";
     const ts = ev.ts ? new Date(ev.ts * 1000).toLocaleTimeString() : "";
@@ -868,23 +871,6 @@ function bpInfo(text) {
 }
 
 function renderProjectsPane() {
-  const select = $("bp_project");
-  if (!select) return;
-  const current = state.project || "";
-  select.innerHTML = "";
-  (state.projects || []).forEach((project) => {
-    const option = document.createElement("option");
-    option.value = project.id;
-    option.textContent = `${project.name}${project.nodes != null ? ` · ${project.nodes}/${project.edges}` : ""}`
-      + (project.model ? ` · ${project.model}` : " · no model");
-    select.appendChild(option);
-  });
-  if (!state.projects || !state.projects.length) {
-    const option = document.createElement("option");
-    option.value = ""; option.textContent = "no projects yet";
-    select.appendChild(option);
-  }
-  if (current) select.value = current;
   const agents = $("bp_agent");
   if (agents && !agents.options.length && $("agent")) {
     [...$("agent").options].forEach((opt) => {
@@ -896,13 +882,37 @@ function renderProjectsPane() {
   if (agents && $("agent") && $("agent").value) agents.value = $("agent").value;
   bpInfo(state.project
     ? `active project: ${state.project}${state.modelName ? " · model " + state.modelName : ""}`
-    : "pick a project, or create one and reconstruct a repository");
+    : "no active project — pick one in the top bar, create a new one, or reconstruct a repository");
   // панель перерисовывается — состояние кнопки Reconstruct пересчитываем тут
   if (typeof window.syncRunButton === "function") window.syncRunButton();
-
 }
 
-// Ф10.3/Ф10.4: the reconstruction starts from the project, not from Setup
+// Close the active project (keep the loaded model) so another can be opened.
+function closeProject() {
+  state.project = null;
+  if ($("project-select")) $("project-select").value = "";
+  renderProjectsPane();
+  updateStatusBar();
+  bpInfo("no active project — pick another in the top bar, create a new one, or reconstruct a repository");
+}
+
+// Delete the active project record (its models are kept).
+async function deleteProject() {
+  const id = state.project;
+  if (!id) { bpInfo("no active project to delete — pick one in the top bar"); return; }
+  if (!window.confirm(`Delete project "${id}"? Its models are kept.`)) return;
+  try {
+    await api(`/api/projects/${encodeURIComponent(id)}`, { method: "DELETE" });
+    state.project = null;
+    if ($("project-select")) $("project-select").value = "";
+    await loadProjects();
+    renderProjectsPane();
+    updateStatusBar();
+    bpInfo(`deleted project: ${id}`);
+  } catch (err) {
+    bpInfo("delete failed: " + err.message);
+  }
+}
 async function runFromProjects() {
   const repo = ($("bp_repo") ? $("bp_repo").value : "").trim();
   if (!repo) {
@@ -1650,7 +1660,7 @@ function showBottom(tab) {
     updateAgentContext();
     if ($("prompt_input")) $("prompt_input").focus();
   }
-  if (tab === "projects") renderProjectsPane();
+  if (tab === "projects") { renderProjectsPane(); loadProjects().then(renderProjectsPane).catch(() => {}); }
   if (tab === "diff") fillDiffInputs();
   if (tab === "trace") refreshTrace();
   persistUi();
@@ -1793,13 +1803,9 @@ function wireInspector() {
   $("btab-agent").addEventListener("click", () => showBottom("agent"));
   $("btab-projects").addEventListener("click", () => showBottom("projects"));
   $("agent-apply").addEventListener("click", applyAgentAnswer);
-  $("bp_open").addEventListener("click", () => openProject($("bp_project").value));
-  // выбор проекта в панели сразу открывает его (раньше требовалось ещё нажать
-  // Open, и адрес репозитория из проекта не подставлялся)
-  if ($("bp_project")) $("bp_project").addEventListener("change", () => {
-    if ($("bp_project").value) openProject($("bp_project").value);
-  });
   $("bp_new").addEventListener("click", () => $("project-new").click());
+  if ($("bp_close")) $("bp_close").addEventListener("click", closeProject);
+  if ($("bp_delete")) $("bp_delete").addEventListener("click", deleteProject);
   if ($("bp_tpl")) $("bp_tpl").addEventListener("click", () => { showBottom("projects"); openTemplateWizard(); });
   if ($("tpl-select")) $("tpl-select").addEventListener("change", () => {
     const opt = $("tpl-select").selectedOptions[0];
@@ -1829,6 +1835,8 @@ function wireInspector() {
   // значение поля может быть выставлено программно (проект, демо) — пересчитываем
   // состояние кнопки и при показе панели Projects
   window.syncRunButton = syncRunButton;
+  // R11/A6: expose the activity renderer so tool events can be tested deterministically
+  window.appendEvents = appendEvents;
   syncRunButton();
   $("lens-back").addEventListener("click", closeLens);
   $("lens-mode").addEventListener("change", () => {
@@ -2047,7 +2055,7 @@ function wireControls() {
     $(id).addEventListener("change", scheduleSave);
     $(id).addEventListener("input", scheduleSave);
   });
-  ["volume", "volume_enabled", "compare_docs"].forEach((id) => {
+  ["volume", "volume_enabled", "compare_docs", "aspect_parallel"].forEach((id) => {
     $(id).addEventListener("input", scheduleSave);
     $(id).addEventListener("change", scheduleSave);
   });

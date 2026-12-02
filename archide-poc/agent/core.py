@@ -172,6 +172,16 @@ def call_llm(llm: dict, messages: list[dict]) -> dict:
 
     Returns the assistant message as ``{"content": ..., "reasoning": ...}``.
     """
+    # R11/A6: a deterministic scripted provider — no server needed. `llm["script"]`
+    # is a list of assistant replies consumed in order; used for tests and
+    # reproducible agentic runs (tool calls, then the graph).
+    if llm.get("mode") == "script":
+        script = list(llm.get("script") or [])
+        index = int(llm.get("_script_index") or 0)
+        item = script[index] if index < len(script) else ""
+        llm["_script_index"] = index + 1
+        return {"content": item if isinstance(item, str) else json.dumps(item), "reasoning": ""}
+
     import urllib.error
     import urllib.request
 
@@ -336,6 +346,102 @@ def _validate(llm: dict, graph: dict, emit=None) -> list[str]:
     return validate_graph(graph)
 
 
+# R11/A1.3: agent tools. The model may answer with a tool request instead of the
+# graph; the loop executes it and feeds a compact result back. Read-only repo
+# tools (`list/read/search`) plus incremental graph edits (`graph_apply`).
+_TOOL_NAMES = {"list", "read", "search", "req_extract", "graph_apply"}
+
+
+def _json_candidates(text: str):
+    yield text
+    start, end = text.find("{"), text.rfind("}")
+    if start != -1 and end > start:
+        yield text[start:end + 1]
+    import re as _re
+    for block in _re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", text, _re.S):
+        yield block
+
+
+def _parse_tool(text: str):
+    """Return {"tool": name, "args": {...}} if the reply is a tool request."""
+    if not text:
+        return None
+    for candidate in _json_candidates(text):
+        try:
+            obj = json.loads(candidate)
+        except Exception:  # noqa: BLE001 - keep scanning candidates
+            continue
+        if isinstance(obj, dict) and isinstance(obj.get("tool"), str) and obj["tool"] in _TOOL_NAMES:
+            return {"tool": obj["tool"], "args": obj.get("args") or {}}
+    return None
+
+
+def _run_tool(name: str, args: dict, files: FileList) -> dict:
+    """Execute a read-only tool over the already-collected sources."""
+    by_path = {str(p): str(c or "") for p, c in files}
+    if name == "list":
+        prefix = str(args.get("prefix") or "")
+        return {"files": sorted(p for p in by_path if p.startswith(prefix))[:200]}
+    if name == "read":
+        path = str(args.get("path") or "")
+        content = by_path.get(path)
+        if content is None:
+            content = next((c for p, c in by_path.items() if p.endswith(path)), None) if path else None
+        if content is None:
+            return {"error": f"file not found: {path}"}
+        start = int(args.get("start") or 0)
+        lines = max(1, min(int(args.get("lines") or 100), 100))
+        return {"path": path, "start": start, "lines": content.splitlines()[start:start + lines]}
+    if name == "search":
+        query = str(args.get("query") or "").lower()
+        hits = [p for p, c in sorted(by_path.items()) if query and query in c.lower()]
+        return {"matches": hits[:50]}
+    if name == "req_extract":
+        # R11/A5: requirement-like lines for design-from-description
+        pattern = re.compile(r"(?i)\b(should|must|shall|required|должен|должна|должно|"
+                             r"нужно|требуется|требование)\b")
+        out = []
+        for path, content in sorted(by_path.items()):
+            for line in content.splitlines():
+                text = line.strip()
+                if text and pattern.search(text):
+                    out.append({"path": path, "text": text[:200]})
+        return {"requirements": out[:100]}
+    return {"error": f"unknown tool: {name}"}
+
+
+def _tool_result_text(name: str, result: dict) -> str:
+    return (f"Tool `{name}` result:\n" + json.dumps(result, ensure_ascii=False)[:6000]
+            + "\nContinue; when you have enough, reply with ONLY the graph JSON "
+              '{"nodes": [...], "edges": [...]}.')
+
+
+def _apply_ops(graph: dict, operations: list, url: str) -> tuple[dict, dict]:
+    """Apply edit ops to the working graph: in-process gate, else the host tool."""
+    if not operations:
+        return graph, {"applied": []}
+    try:
+        from backend.edit import apply_operations  # noqa: PLC0415 - only on the local runner
+        new_graph, applied = apply_operations(graph, operations)
+        return new_graph, {"applied": applied}
+    except Exception:  # noqa: BLE001 - backend absent (sandbox): use the host tool
+        pass
+    if not url:
+        return graph, {"error": "no graph_apply_url configured"}
+    import urllib.request
+    try:
+        data = json.dumps({"graph": graph, "operations": operations}).encode("utf-8")
+        request = urllib.request.Request(url, data=data, method="POST")
+        request.add_header("Content-Type", "application/json")
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(request, timeout=30) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+        return (body.get("graph") or graph,
+                {"applied": body.get("applied"), "validation": body.get("validation")})
+    except Exception as exc:  # noqa: BLE001 - surface to the model
+        return graph, {"error": f"graph service error: {exc}"}
+
+
 class Session:
     """Continuous LLM conversation for one run (Ф3.10).
 
@@ -351,6 +457,8 @@ class Session:
         self.llm = llm
         self.emit = on_event or (lambda *_a: None)
         self.messages: list[dict] = []
+        self.working_graph: dict = {"nodes": [], "edges": []}   # R11/A1.3 graph_apply target
+        self.llm_calls = 0                                       # R11/A6 metrics
 
     def _fit(self) -> None:
         """Keep the conversation inside the context budget (Ф3.11).
@@ -396,6 +504,7 @@ class Session:
             emit("reasoning", "mock mode: building the graph from the file tree")
             graph = mock_graph(self.repo_name, self.files)
             emit("status", f"validated graph: {len(graph['nodes'])} nodes, {len(graph['edges'])} edges, ok")
+            emit("status", f"metrics: llm_calls=0 tool_steps=0 nodes={len(graph['nodes'])} edges={len(graph['edges'])}")
             return graph
 
         max_repairs = int(llm.get("max_repairs", 3))
@@ -409,13 +518,47 @@ class Session:
         graph = None
         errors: list[str] = []
         content = ""
-        for attempt in range(max_repairs + 1):
+        attempt = 0
+        tool_steps = 0
+        max_tools = int(llm.get("max_tool_steps", 8))
+        max_calls = int(llm.get("max_llm_calls") or 0)
+        while True:
+            if max_calls and self.llm_calls >= max_calls:
+                raise ValueError(f"LLM call budget exceeded ({self.llm_calls}/{max_calls}); "
+                                 "raise llm.max_llm_calls or reduce passes")
             message = call_llm(llm, self.messages)
+            self.llm_calls += 1
             content = message.get("content") or ""
             if message.get("reasoning"):
                 emit("reasoning", message["reasoning"])
             if content:
                 emit("output", content)
+
+            # R11/A1.3: the model may request a tool instead of emitting the graph
+            tool = _parse_tool(content)
+            if tool is not None and tool_steps < max_tools:
+                tool_steps += 1
+                emit("status", f"tool `{tool['tool']}` ({tool_steps}/{max_tools})")
+                allowed = llm.get("allowed_tools")
+                if allowed is not None and tool["tool"] not in allowed:
+                    emit("status", f"tool `{tool['tool']}` denied by policy")
+                    result = {"error": f"tool `{tool['tool']}` is not permitted"}
+                elif tool["tool"] == "graph_apply":
+                    operations = (tool.get("args") or {}).get("operations") or []
+                    self.working_graph, info = _apply_ops(self.working_graph, operations,
+                                                          self.llm.get("graph_apply_url"))
+                    emit("status", f"graph_apply: {len(info.get('applied') or [])} op(s); "
+                                   f"nodes {len(self.working_graph['nodes'])}")
+                    result = {"applied": info.get("applied"), "validation": info.get("validation"),
+                              "error": info.get("error")}
+                else:
+                    result = _run_tool(tool["tool"], tool.get("args") or {}, self.files)
+                self.messages = self.messages + [
+                    {"role": "assistant", "content": content[:2000]},
+                    {"role": "user", "content": _tool_result_text(tool["tool"], result)},
+                ]
+                self._fit()
+                continue
 
             graph, error = _try_parse(content)
             errors = [error] if graph is None else _validate(llm, graph, emit)
@@ -425,7 +568,8 @@ class Session:
             emit("error", f"validation ({attempt + 1}/{max_repairs + 1}): " + "; ".join(errors[:6]))
             if attempt >= max_repairs:
                 break
-            emit("status", f"refining graph ({attempt + 1}/{max_repairs}) to fix {len(errors)} issue(s)")
+            attempt += 1
+            emit("status", f"refining graph ({attempt}/{max_repairs}) to fix {len(errors)} issue(s)")
             self.messages = self.messages + [
                 {"role": "assistant", "content": content[:4000]},
                 {
@@ -433,6 +577,14 @@ class Session:
                     "content": REPAIR_INSTRUCTION + "\nFix these issues:\n- " + "\n- ".join(errors[:12]),
                 },
             ]
+
+        if graph is None and (self.working_graph.get("nodes")):
+            candidate = self.working_graph
+            candidate_errors = _validate(llm, candidate, emit)
+            if not candidate_errors:
+                graph, errors = candidate, []
+                emit("status", f"graph assembled via tools: {len(candidate['nodes'])} nodes, "
+                               f"{len(candidate['edges'])} edges, ok")
 
         if graph is None:
             raise ValueError(
@@ -443,6 +595,8 @@ class Session:
             emit("error", "graph still has issues after repair: " + "; ".join(errors[:6]))
         else:
             emit("status", f"validated graph: {len(graph['nodes'])} nodes, {len(graph['edges'])} edges, ok")
+        emit("status", f"metrics: llm_calls={self.llm_calls} tool_steps={tool_steps} "
+                       f"nodes={len(graph['nodes'])} edges={len(graph['edges'])}")
         return graph
 
 

@@ -59,7 +59,7 @@ docker compose -f deploy/docker-compose.yml up --build   # или сразу т�
 > **Кластер `farm` работает по правилам платформы.** Порядок онбординга тенанта,
 > требования (подписанные/тегированные образы, Vault/ESO, default-deny, PSS,
 > `t-<project>-*`, GitOps через PR) и пошаговый план разобраны в
-> [`docs/PLATFORM_MIGRATION_PLAN.md`](../docs/PLATFORM_MIGRATION_PLAN.md).
+> [`docs/adr/ADR-0014-gitops-deploy-farm.md`](../docs/adr/ADR-0014-gitops-deploy-farm.md).
 > Раздел ниже — общий чарт; для `farm` используются значения и обвязка из
 > `deploy/tenant/` (появляются в фазе Ф12), а не «свой namespace», как в раннем
 > черновике.
