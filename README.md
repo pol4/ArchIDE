@@ -87,13 +87,14 @@ ArchIDE проверяет её непротиворечивость, а код�
 | Документ | О чём |
 |---|---|
 | [`docs/RELEASES.md`](docs/RELEASES.md) | **релизы (индекс)**: от прототипа (R0) → предыдущей версии (R9) → текущей (R10) → плана (R11) |
-| [`docs/releases/`](docs/releases/r11-internal-agent/ARCHITECTURE.md) | **каталог на релиз**: `ARCHITECTURE.md`, `IMPLEMENTATION.md`, `NOTES.md` (R0…R11) |
+| [`docs/releases/`](docs/releases/r11-internal-agent/ARCHITECTURE.md) | **каталог на релиз**: `ARCHITECTURE.md`, `IMPLEMENTATION.md`, `NOTES.md` (R0…R12) |
 | [`docs/releases/r0-prototype/STARTING_CONCEPT.md`](docs/releases/r0-prototype/STARTING_CONCEPT.md) | **стартовая концепция (R0)**: исходная идея |
 | [`docs/adr/README.md`](docs/adr/README.md) | **журнал архитектурных решений (ADR)** |
 | [`docs/GRAPH_MODEL.md`](docs/GRAPH_MODEL.md) | **графовая модель**: организация, реконструкция, валидация, синтез; интеграция с RAG и достоверность данных |
 | [`docs/PRODUCT_CONCEPT.md`](docs/PRODUCT_CONCEPT.md) | **полная концепция продукта** и логика разработки по этапам |
 | [`docs/RECONSTRUCTION_AGENT.md`](docs/RECONSTRUCTION_AGENT.md) | **агент реконструкции**: промпты, обнаружение/исправление ошибок, коррекция правок человека |
 | [`docs/INTERNAL_AGENT_CONCEPT.md`](docs/INTERNAL_AGENT_CONCEPT.md) | **концепт нового внутреннего агента**: ACI-харнесс под граф/реконструкцию/синтез (по практикам Kilo/SWE-agent/Aider/RepoGraph) |
+| [`docs/ICEPANEL_C4_VISUAL.md`](docs/ICEPANEL_C4_VISUAL.md) | **C4-визуализация как в IcePanel**: примитивы, управление и варианты реализации |
 | [`archide-poc/README.md`](archide-poc/README.md) | README PoC: запуск, песочница, шлюз, агенты |
 
 ## Текущее состояние (PoC)

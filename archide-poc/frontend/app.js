@@ -27,6 +27,7 @@ const C4_KIND = {
   Process: "process", Activity: "process", Task: "process", Gateway: "process", Participant: "process",
   StateMachine: "behavior", State: "behavior", Transition: "behavior",
 };
+window.C4_KIND = C4_KIND;   // R12: shared with the canvas renderer (render2d.js)
 // Стандартная палитра C4 (тема Structurizr): залитые блоки, белый текст на
 // тёмных элементах и чёрный на светлых. Для аспектных типов, которых в C4 нет,
 // взяты близкие оттенки той же палитры.
@@ -145,6 +146,7 @@ const state = {
   layout: { mode: "", layout: "", positions: {} }, layoutModel: null, layoutTimer: null,
   ragHits: [], promptHistory: [], promptIndex: 0, pendingDoc: null, modelName: null,
   workspace: "study", modelHash: null, validation: null, problemViolations: [], diff: null, _sbSig: null,
+  renderer: "svg", viewHidden: new Set(), c4Mode: "view", c4Tag: "",
 };
 
 async function api(path, options) {
@@ -561,6 +563,7 @@ async function init() {
   wireValidation();
   await loadProjects();
   await restoreUi();
+  applyRenderer();
   loadVolumeInfo();
 }
 
@@ -1110,6 +1113,7 @@ function persistUi() {
       theme: document.documentElement.dataset.theme || "dark",
       view: state.view || "c4",
       workspace: state.workspace || "study",
+      renderer: state.renderer || "svg",
       canvasMode: state.canvasMode || {},
       groupMode: state.groupMode || "containers",
       treeHidden: !!state.treeHidden,
@@ -1137,6 +1141,7 @@ async function restoreUi() {
   if (typeof saved.levelsUp === "number") state.levelsUp = saved.levelsUp;
   if (typeof saved.view === "string" && VIEW_TABS.includes(saved.view)) state.view = saved.view;
   if (WS_SECTIONS[saved.workspace]) state.workspace = saved.workspace;
+  if (saved.renderer === "canvas") state.renderer = "canvas";
   applyWorkspace();
   if (saved.canvasMode) state.canvasMode = saved.canvasMode;
   if (saved.groupMode === "deployment" || saved.groupMode === "containers") state.groupMode = saved.groupMode;
@@ -1471,6 +1476,11 @@ function openInspector(nodeId) {
   updateAgentContext();
   $("insp-name").textContent = node.name || node.id;
   $("insp-type").textContent = node.type || "";
+  // R12 V2b: optional object details (shown/edited like IcePanel's object panel)
+  if ($("insp-status")) $("insp-status").value = node.status || "";
+  if ($("insp-technology")) $("insp-technology").value = node.technology || "";
+  if ($("insp-owner")) $("insp-owner").value = node.owner || "";
+  if ($("insp-tags")) $("insp-tags").value = (node.tags || []).join(", ");
   const parent = node.parent ? byId.get(node.parent) : null;
   $("insp-facts").textContent = [
     `id: ${node.id}`,
@@ -1803,6 +1813,18 @@ function wireInspector() {
   $("btab-agent").addEventListener("click", () => showBottom("agent"));
   $("btab-projects").addEventListener("click", () => showBottom("projects"));
   $("agent-apply").addEventListener("click", applyAgentAnswer);
+  if ($("insp-details-apply")) $("insp-details-apply").addEventListener("click", () => {
+    const id = state.selected;
+    if (!id) return;
+    const tags = ($("insp-tags").value || "").split(",").map((s) => s.trim()).filter(Boolean);
+    const patch = {
+      status: $("insp-status").value || null,
+      technology: $("insp-technology").value.trim() || null,
+      owner: $("insp-owner").value.trim() || null,
+      tags,
+    };
+    applyCanvasEdit([{ op: "update_node", id, patch }]).then(() => openInspector(id));
+  });
   $("bp_new").addEventListener("click", () => $("project-new").click());
   if ($("bp_close")) $("bp_close").addEventListener("click", closeProject);
   if ($("bp_delete")) $("bp_delete").addEventListener("click", deleteProject);
@@ -2024,6 +2046,7 @@ function wireControls() {
     if (ev.key === "+" || ev.key === "=") { zoomCanvas(1.2); }
     else if (ev.key === "-" || ev.key === "_") { zoomCanvas(1 / 1.2); }
     else if (ev.key === "0") { goHome(); }
+    else if (ev.key === "Delete" && state.renderer === "canvas") { removeFromView(); }
     else if (ev.key === "Escape" || ev.key === "Backspace") { zoomOut(); }
     else if (ev.key === "," || ev.key === ".") {
       // cycle the view type of the active aspect view on the canvas
@@ -2094,6 +2117,7 @@ function wireControls() {
   $("node-focus").addEventListener("click", focusSelectedNode);
   $("node-rename-apply").addEventListener("click", renameSelectedNode);
   wireSplit();
+  wireRendererToggle();
   $("export").addEventListener("click", exportGraph);
   if ($("bp_doc")) $("bp_doc").addEventListener("click", exportDocumentation);
   $("import_file").addEventListener("change", () => importGraph($("import_file").files[0]));
@@ -3663,6 +3687,7 @@ function setGraph(graph) {
   state.validation = null;   // a new model invalidates the previous validation
   state.modelHash = null;    // and any hash from a previous reconstruction
   state.problemViolations = [];
+  state.viewHidden = new Set();
   renderProblems(null, []);
   buildTree();
   persistUi();
@@ -4357,6 +4382,9 @@ function render() {
   updateStatusBar();
   renderSplit();
   renderSeqFilters(state.view);
+  // R12: the canvas renderer draws the same model with richer cards; it is
+  // opt-in (state.renderer = "canvas"), SVG stays the default.
+  if (state.renderer === "canvas") { renderCanvas(); return; }
   const crumb = $("breadcrumb");
   crumb.innerHTML = "";
   const empty = $("empty");
@@ -4602,6 +4630,167 @@ function renderSeqFilters(aspect) {
       render();
     });
     bar.appendChild(sel);
+  });
+}
+
+// R12: switch the C4 canvas between the SVG renderer (default) and the canvas
+// renderer (render2d.js). The canvas draws richer object cards; the hidden
+// `#canvas-mirror` keeps the graph in the DOM for accessibility and tests.
+function renderCanvas() {
+  const cv = $("canvas2d");
+  if (!cv || !window.C4Canvas) return;
+  window.C4Canvas.init(cv, $("canvas-mirror"));
+  const graph = state.graph || state.fullGraph || { nodes: [], edges: [] };
+  const positions = (state.layout && state.layout.positions) || {};
+  window.C4Canvas.render({
+    nodes: graph.nodes || [], edges: graph.edges || [],
+    hidden: state.viewHidden ? [...state.viewHidden] : [],
+    positions, selected: state.selected || null,
+    mode: state.c4Mode || "view", tag: state.c4Tag || "", focus: state.selected || null,
+    onSelect: (id) => { state.selected = id || null; if (id) openInspector(id); render(); },
+    onOpen: (id) => { if (id) openInspector(id); },
+    onEmptyClick: (world) => {
+      if (state.pendingPlaceType) { createNodeAt(state.pendingPlaceType, world); return; }
+      state.selected = null;
+      closeInspector();
+    },
+    onConnect: (src, tgt) => addEdge(src, tgt),
+    onConnectNew: (src, world) => connectNew(src, world),
+    onMove: (id, x, y) => {
+      if (!state.layout) state.layout = { mode: "manual", layout: "", positions: {} };
+      state.layout.mode = "manual";
+      state.layout.positions = state.layout.positions || {};
+      state.layout.positions[id] = { x, y };
+      saveLayout();
+    },
+  });
+}
+
+// Del in the canvas renderer removes an element from the *view only* (the model
+// is unchanged); deleting from the model still goes through the inspector/gate.
+function removeFromView() {
+  if (!state.selected) return;
+  state.viewHidden = state.viewHidden || new Set();
+  state.viewHidden.add(state.selected);
+  state.selected = null;
+  setStatus("removed from view (the model is unchanged)", "ok");
+  render();
+}
+
+// R12 V2b: click a palette type, then click the canvas to place it (gate-checked).
+function buildPalette() {
+  const bar = $("c4-palette");
+  if (!bar || bar.dataset.built) return;
+  bar.dataset.built = "1";
+  ["Container", "Component", "Module", "System", "ExternalSystem", "Actor",
+   "Interface", "DataStore", "DataEntity", "Node", "Task", "State"].forEach((t) => {
+    const b = document.createElement("button");
+    b.className = "mini";
+    b.textContent = t;
+    b.dataset.type = t;
+    b.title = `add a ${t}`;
+    b.addEventListener("click", () => {
+      state.pendingPlaceType = state.pendingPlaceType === t ? null : t;
+      [...bar.children].forEach((c) => c.classList.toggle("active", c.dataset.type === state.pendingPlaceType));
+      setStatus(state.pendingPlaceType ? `click the canvas to place a ${t}` : "placement cancelled", "ok");
+    });
+    bar.appendChild(b);
+  });
+}
+
+function createNodeAt(type, world) {
+  const graph = state.graph || state.fullGraph;
+  if (!graph) return;
+  const root = (graph.nodes || []).find((n) => !n.parent) || null;
+  const parent = state.selected || state.focus || (root ? root.id : null);
+  const base = (state.modelName || "app").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const id = `${type.toLowerCase()}://${base}/${type.toLowerCase()}-${Date.now().toString(36)}`;
+  applyCanvasEdit([{ op: "add_node", node: { id, type, name: type, parent, evidence: [] } }]).then(() => {
+    if (!state.layout) state.layout = { mode: "manual", layout: "", positions: {} };
+    state.layout.mode = "manual";
+    state.layout.positions = state.layout.positions || {};
+    state.layout.positions[id] = { x: Math.round(world.x), y: Math.round(world.y) };
+    saveLayout();
+    state.pendingPlaceType = null;
+    const bar = $("c4-palette");
+    if (bar) [...bar.children].forEach((c) => c.classList.remove("active"));
+    state.selected = id;
+    render();
+    if (state.renderer === "canvas") openInspector(id);
+  });
+}
+
+// R12 V2c: draw a connection from a card — to another card (edge) or to empty
+// space (a new node + edge). Wired to Alt+drag on the canvas.
+function addEdge(src, tgt) {
+  if (!src || !tgt || src === tgt) return;
+  applyCanvasEdit([{ op: "add_edge", edge: { source: src, target: tgt, type: "depends_on" } }]);
+}
+
+function connectNew(src, world) {
+  const graph = state.graph || state.fullGraph;
+  if (!graph) return;
+  const srcNode = (graph.nodes || []).find((n) => n.id === src);
+  const base = (state.modelName || "app").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const id = `component://${base}/component-${Date.now().toString(36)}`;
+  applyCanvasEdit([
+    { op: "add_node", node: { id, type: "Component", name: "Component",
+                              parent: srcNode ? srcNode.parent : null, evidence: [] } },
+    { op: "add_edge", edge: { source: src, target: id, type: "depends_on" } },
+  ]).then(() => {
+    if (!state.layout) state.layout = { mode: "manual", layout: "", positions: {} };
+    state.layout.mode = "manual";
+    state.layout.positions = state.layout.positions || {};
+    state.layout.positions[id] = { x: Math.round(world.x), y: Math.round(world.y) };
+    saveLayout();
+    render();
+  });
+}
+
+window.__c4 = {
+  pending: () => state.pendingPlaceType,
+  place: (x, y) => createNodeAt(state.pendingPlaceType, { x, y }),
+  connect: (src, tgt) => addEdge(src, tgt),
+  connectNew: (src, x, y) => connectNew(src, { x, y }),
+  setMode: (mode, tag) => {
+    state.c4Mode = mode; state.c4Tag = tag || "";
+    if ($("c4-mode")) $("c4-mode").value = mode;
+    if ($("c4-tag")) $("c4-tag").value = state.c4Tag;
+    render();
+  },
+  select: (id) => { state.selected = id; render(); },
+};
+
+function applyRenderer() {
+  buildPalette();
+  const canvasOn = state.renderer === "canvas";
+  const wrap = $("canvas-wrap");
+  if (wrap) wrap.classList.toggle("canvas-renderer", canvasOn);
+  const btn = $("renderer-toggle");
+  if (btn) {
+    btn.classList.toggle("active", canvasOn);
+    btn.textContent = canvasOn ? "▦ SVG" : "▦ canvas";
+  }
+  if (canvasOn) renderCanvas(); else render();
+}
+
+function wireRendererToggle() {
+  const btn = $("renderer-toggle");
+  if (!btn) return;
+  btn.classList.toggle("active", state.renderer === "canvas");
+  btn.textContent = state.renderer === "canvas" ? "▦ SVG" : "▦ canvas";
+  btn.addEventListener("click", () => {
+    state.renderer = state.renderer === "canvas" ? "svg" : "canvas";
+    persistUi();
+    applyRenderer();
+  });
+  if ($("c4-mode")) $("c4-mode").addEventListener("change", () => {
+    state.c4Mode = $("c4-mode").value;
+    if (state.renderer === "canvas") render();
+  });
+  if ($("c4-tag")) $("c4-tag").addEventListener("input", () => {
+    state.c4Tag = $("c4-tag").value.trim();
+    if (state.renderer === "canvas") render();
   });
 }
 

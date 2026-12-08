@@ -19,6 +19,7 @@ graph LR
   R8 --> R9["R9 Визуал+пример<br/>= предыдущая версия"]
   R9 --> R10["R10 UI-редизайн<br/>= текущая версия"]
   R10 --> R11["R11 Внутренний агент (ACI)<br/>= в работе"]
+  R11 --> R12["R12 C4 на canvas<br/>= в работе"]
 ```
 
 ## Индекс релизов
@@ -37,6 +38,7 @@ graph LR
 | **R9** | 2026-11-07/08 | — | [`r9-visual-example`](releases/r9-visual-example/ARCHITECTURE.md) | **предыдущая версия**: визуал C4 + пример MLScan |
 | **R10** | 2026-11-27/28 | Ф9/UI | [`r10-ui-redesign`](releases/r10-ui-redesign/ARCHITECTURE.md) | **текущая версия**: области работы, консоль, split; проекты Close/Delete |
 | **R11** | 2026-11-30 | Ф3/Ф11 | [`r11-internal-agent`](releases/r11-internal-agent/ARCHITECTURE.md) | **в работе (A1 ✓ A2 ✓ A3 ✓; A4–A6)**: ACI tool-loop + режимы/permissions/бюджет/scripted + e2e; сид; план покрытия; метрики; подсветка tool-событий; параллельные subagents (настройка) |
+| **R12** | 2026-12-08 | UI/C4 | [`r12-c4-canvas`](releases/r12-c4-canvas/ARCHITECTURE.md) | **✅ завершён (V1–V4)**: C4 на canvas (карточки/связи, камера, drag/add/connect, детали, режимы, culling/LOD, a11y-зеркало) |
 
 ## Что в каждом каталоге
 

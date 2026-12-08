@@ -91,13 +91,14 @@ In depth: starting concept — [`docs/releases/r0-prototype/STARTING_CONCEPT.md`
 | Document | What it covers |
 |---|---|
 | [`docs/RELEASES.md`](docs/RELEASES.md) | **releases (index)**: R0 → previous (R9) → current (R10) → planned (R11) |
-| [`docs/releases/`](docs/releases/r11-internal-agent/ARCHITECTURE.md) | **per-release directory**: `ARCHITECTURE.md`, `IMPLEMENTATION.md`, `NOTES.md` (R0…R11) |
+| [`docs/releases/`](docs/releases/r11-internal-agent/ARCHITECTURE.md) | **per-release directory**: `ARCHITECTURE.md`, `IMPLEMENTATION.md`, `NOTES.md` (R0…R12) |
 | [`docs/releases/r0-prototype/STARTING_CONCEPT.md`](docs/releases/r0-prototype/STARTING_CONCEPT.md) | **starting concept (R0)**: the original idea |
 | [`docs/adr/README.md`](docs/adr/README.md) | **architecture decision records (ADR)** |
 | [`docs/GRAPH_MODEL.md`](docs/GRAPH_MODEL.md) | **graph model**: organisation, reconstruction, validation, synthesis; RAG integration and data trustworthiness (Russian) |
 | [`docs/PRODUCT_CONCEPT.md`](docs/PRODUCT_CONCEPT.md) | **full product concept** and the staged development logic (Russian) |
 | [`docs/RECONSTRUCTION_AGENT.md`](docs/RECONSTRUCTION_AGENT.md) | **reconstruction agent**: prompts, error detection/fixing, correcting human edits (Russian) |
 | [`docs/INTERNAL_AGENT_CONCEPT.md`](docs/INTERNAL_AGENT_CONCEPT.md) | **new internal agent concept**: an ACI harness for graph/reconstruction/synthesis (Russian) |
+| [`docs/ICEPANEL_C4_VISUAL.md`](docs/ICEPANEL_C4_VISUAL.md) | **IcePanel-like C4 visualisation**: primitives, interactions and implementation variants (Russian) |
 | [`archide-poc/README.md`](archide-poc/README.md) | PoC README: run, sandbox, gateway, agents |
 
 ## Current state (PoC)

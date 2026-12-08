@@ -372,6 +372,21 @@ aside.sidebar { position: relative; }
 }
 .pane-b-bar select { width: auto; }
 #pane-b-empty { display: none; }
+/* R12: canvas C4 renderer + hidden a11y mirror */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.canvas2d { display: none; width: 100%; height: 100%; position: absolute; inset: 0; }
+.canvas-renderer #canvas { display: none; }
+.canvas-renderer #canvas2d { display: block; }
+.canvas-renderer #empty, .canvas-renderer #windows { display: none !important; }
+#renderer-toggle.active { color: var(--text); background: var(--panel-2); border-color: var(--accent); }
+/* R12 V2b: canvas add-palette (click a type, then click the canvas to place) */
+.c4-palette { display: none; position: absolute; left: 8px; top: 8px; z-index: 6; flex-direction: column; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; max-height: calc(100% - 16px); overflow: auto; }
+.canvas-renderer .c4-palette { display: flex; }
+.c4-palette button { width: auto; text-align: left; padding: 4px 8px; }
+.c4-palette button.active { border-color: var(--accent); color: var(--text); background: var(--panel-2); }
+/* R12 V3: canvas view-mode controls (only meaningful for the canvas renderer) */
+.mode-control { display: none; }
+.canvas-renderer .mode-control { display: inline-flex; }
 #split-toggle.active { color: var(--text); background: var(--panel-2); border-color: var(--accent); }
 #canvas.dragging { cursor: grabbing; }
 

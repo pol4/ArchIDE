@@ -188,6 +188,15 @@
       <div class="edit-toolbar">
         <button id="add-node" class="mini" title="add a node to the current level">＋</button>
         <button id="split-toggle" class="mini" title="show a second aspect pane (split view)">⫽ split</button>
+        <button id="renderer-toggle" class="mini" title="switch between SVG and canvas rendering">▦ canvas</button>
+        <select id="c4-mode" class="mini mode-control" title="canvas view mode: dependencies / flows / tags / current↔future">
+          <option value="view">view</option>
+          <option value="dependencies">dependencies</option>
+          <option value="flows">flows</option>
+          <option value="tags">tags</option>
+          <option value="future">current↔future</option>
+        </select>
+        <input id="c4-tag" class="mini mode-control" type="text" placeholder="tag" title="highlight elements with this tag" />
       </div>
       <div id="lens-bar" class="lens-bar hidden">
         <span id="lens-aspect" class="chip"></span>
@@ -206,6 +215,9 @@
       <div id="tree-resize" class="resize-x" title="drag to resize the tree"></div>
       <div id="canvas-wrap" class="canvas-wrap">
         <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
+        <canvas id="canvas2d" class="canvas2d" aria-hidden="true"></canvas>
+        <div id="c4-palette" class="c4-palette" aria-label="add element"></div>
+        <div id="canvas-mirror" class="sr-only" aria-hidden="true"></div>
         <div id="empty" class="empty">Run a reconstruction to render the graph.</div>
         <div id="popover" class="popover hidden">
           <label>name <input id="pop_name" type="text" /></label>
@@ -241,6 +253,24 @@
       <div class="insp-section">
         <h3>aspects of this element</h3>
         <div id="insp-aspects" class="insp-chips"></div>
+      </div>
+      <div class="insp-section">
+        <h3>details</h3>
+        <div class="row">
+          <select id="insp-status" class="mini" title="status">
+            <option value="">status: —</option>
+            <option value="live">live</option>
+            <option value="future">future</option>
+            <option value="deprecated">deprecated</option>
+            <option value="removed">removed</option>
+          </select>
+          <input id="insp-technology" type="text" placeholder="technology" />
+        </div>
+        <div class="row">
+          <input id="insp-owner" type="text" placeholder="owner" />
+          <input id="insp-tags" type="text" placeholder="tags (comma separated)" />
+        </div>
+        <button id="insp-details-apply" class="secondary">Save details</button>
       </div>
       <div class="insp-section">
         <h3>edit</h3>
@@ -564,5 +594,6 @@
   </div>
 
   <script src="/app.js"></script>
+  <script src="/render2d.js"></script>
 </body>
 </html>

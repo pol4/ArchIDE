@@ -126,8 +126,13 @@
   (`run_aspects_parallel`) — аспектные subagents параллельно, **серийный merge через gate**
   (enforce+validate+rollback), порядок детерминирован; `run_one`/`merge` инъектируются.
   Покрытие: `R11/A4 parallel aspect subagents merge validated aspects in order`.
-- **A4++-wiring — сделано (opt-in):** `runner._run_aspect_passes` при `context.aspect_parallel`
+- **A4++-wiring — сделано (opt-in):**
+  `runner._run_aspect_passes` при `context.aspect_parallel`
   и local-runner запускает аспектные subagents параллельно (свежая сессия на аспект);
   по умолчанию — прежний последовательный путь. Флаг выведен в **Setup** и round-trip’ится
   через `/api/config`. Покрытие: `R11/A4 aspect_parallel is configurable (round-trip)`.
-  e2e: API 274/274, browser 253/253.
+- **Сходимость (sanitize + quick-fix) — сделано:** `graph_schema.sanitize_graph` удаляет
+  невалидные кросс-аспектные рёбра при сохранении (модель остаётся валидной и правимой);
+  `Problems → Fix` теперь чинит и ошибки валидации (`edge SRC->DST: …` → удаление ребра).
+  Покрытие: `R11 sanitize drops invalid cross-aspect edges`.
+  e2e: API 277/277, browser 256/256.

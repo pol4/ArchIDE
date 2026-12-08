@@ -3515,6 +3515,168 @@ async function runProjectManage(browser) {
   await page.close();
 }
 
+async function runCanvasRenderer(browser) {
+  // R12: the C4 canvas renderer (render2d.js) draws object cards + an a11y mirror,
+  // and (V2) supports drag, delete-from-view, the add-palette and object details.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const g = { nodes: [
+    { id: 'sys://c4', type: 'System', name: 'c4', parent: null, evidence: ['a'] },
+    { id: 'container://c4/c', type: 'Container', name: 'ctr', parent: 'sys://c4', evidence: ['a'] },
+    { id: 'component://c4/app', type: 'Component', name: 'App', parent: 'container://c4/c', evidence: ['a'] },
+  ], edges: [{ source: 'container://c4/c', target: 'component://c4/app', type: 'contains' }] };
+  const seeded = await fetch(`${BASE}/api/models/c4canvas`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: g }) });
+  check('R12 canvas fixture model saved', seeded.ok, `put=${seeded.status}`);
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'c4canvas');
+  await sleep(400);
+
+  const has = await page.evaluate(() => !!document.getElementById('renderer-toggle') && !!window.C4Canvas);
+  await page.click('#renderer-toggle');
+  await sleep(500);
+  const on = await page.evaluate(() => ({
+    wrap: document.getElementById('canvas-wrap').classList.contains('canvas-renderer'),
+    canvasVisible: getComputedStyle(document.getElementById('canvas2d')).display !== 'none',
+    mirror: document.querySelectorAll('#canvas-mirror .mirror-node').length,
+    state: window.C4Canvas.state(),
+  }));
+  check('R12 the canvas renderer draws C4 cards with an a11y mirror',
+    has && on.wrap && on.canvasVisible && on.mirror >= 3 && on.state.nodes >= 3,
+    JSON.stringify(on).slice(0, 200));
+
+  const box = await page.$eval('#canvas2d', (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+
+  // V2a: drag a card (position saved)
+  const firstId = await page.evaluate(() => document.querySelector('#canvas-mirror .mirror-node')?.dataset.id || '');
+  const before = await page.evaluate((id) => window.C4Canvas.layout()[id], firstId);
+  const pt = await page.evaluate((id) => window.C4Canvas.hitTest(id), firstId);
+  if (pt) {
+    await page.mouse.move(box.x + pt.x, box.y + pt.y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + pt.x + 70, box.y + pt.y + 50, { steps: 5 });
+    await page.mouse.up();
+  }
+  await sleep(300);
+  const after = await page.evaluate((id) => window.C4Canvas.layout()[id], firstId);
+  check('R12 a canvas card can be dragged (position saved)',
+    !!firstId && (!before || before.x !== after.x || before.y !== after.y),
+    JSON.stringify({ firstId, before, after }));
+
+  // V2a: Delete removes from the view only
+  const pt2 = await page.evaluate((id) => window.C4Canvas.hitTest(id), firstId);
+  if (pt2) await page.mouse.click(box.x + pt2.x, box.y + pt2.y);
+  await sleep(200);
+  const beforeCount = await page.evaluate(() => document.querySelectorAll('#canvas-mirror .mirror-node').length);
+  await page.keyboard.press('Delete');
+  await sleep(300);
+  const afterCount = await page.evaluate(() => document.querySelectorAll('#canvas-mirror .mirror-node').length);
+  check('R12 Delete removes a card from the view only', afterCount === beforeCount - 1,
+    `${beforeCount}->${afterCount}`);
+
+  // V2b: the add-palette places a node through the gate
+  await page.click('#c4-palette button[data-type="Component"]');
+  await sleep(150);
+  const pending = await page.evaluate(() => window.__c4.pending());
+  check('R12 the palette selects the element type to place', pending === 'Component', String(pending));
+  await page.evaluate(() => window.__c4.place(220, 220));
+  await sleep(800);
+  let model = await (await fetch(`${BASE}/api/models/c4canvas`)).json();
+  const added = (model.nodes || []).filter((n) => n.type === 'Component' && n.name === 'Component');
+  check('R12 the canvas palette adds a node (through the gate)', added.length >= 1,
+    JSON.stringify((model.nodes || []).map((n) => n.id)).slice(0, 160));
+
+  // V2b: object details (technology/status) save through the gate
+  if (added.length) {
+    await page.$eval('#insp-technology', (el) => { el.value = 'Go'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.$eval('#insp-status', (el) => { el.value = 'future'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+    await page.$eval('#insp-tags', (el) => { el.value = 'core'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.click('#insp-details-apply');
+    await sleep(700);
+    model = await (await fetch(`${BASE}/api/models/c4canvas`)).json();
+    const node = (model.nodes || []).find((n) => n.id === added[0].id);
+    check('R12 object details save through the gate',
+      !!node && node.technology === 'Go' && node.status === 'future',
+      JSON.stringify(node || {}).slice(0, 200));
+  }
+
+  // V2c: a connection can be drawn between cards, or to empty space (new node + edge)
+  const ids = await page.evaluate(() => [...document.querySelectorAll('#canvas-mirror .mirror-node')].map((n) => n.dataset.id));
+  const srcId = ids.includes('component://c4/app') ? 'component://c4/app' : ids[0];
+  const tgtId = ids.find((i) => i !== srcId);
+  await page.evaluate((s, t) => window.__c4.connect(s, t), srcId, tgtId);
+  await sleep(500);
+  model = await (await fetch(`${BASE}/api/models/c4canvas`)).json();
+  const hasEdge = (model.edges || []).some((e) => e.source === srcId && e.target === tgtId && e.type === 'depends_on');
+  check('R12 a connection between cards creates an edge', hasEdge, JSON.stringify((model.edges || []).slice(-3)));
+
+  const beforeNew = (model.nodes || []).filter((n) => n.id.startsWith('component://c4canvas/component-')).length;
+  await page.evaluate((s) => window.__c4.connectNew(s, 420, 320), srcId);
+  await sleep(700);
+  model = await (await fetch(`${BASE}/api/models/c4canvas`)).json();
+  const afterNew = (model.nodes || []).filter((n) => n.id.startsWith('component://c4canvas/component-')).length;
+  const newEdge = (model.edges || []).some((e) => e.source === srcId && e.type === 'depends_on'
+    && (model.nodes || []).some((n) => n.id === e.target && n.name === 'Component'));
+  check('R12 a connection to empty space creates a node and an edge',
+    afterNew === beforeNew + 1 && newEdge, `new=${afterNew - beforeNew} edge=${newEdge}`);
+
+  // V3: view modes (dependencies / flows / tags / current↔future)
+  await page.evaluate(() => window.__c4.setMode('dependencies', ''));
+  await page.evaluate((id) => window.__c4.select(id), srcId);
+  await sleep(300);
+  const deps = await page.evaluate(() => document.querySelectorAll('#canvas-mirror .mirror-deps li').length);
+  check('R12 dependencies mode highlights the focus neighbourhood', deps === 2, String(deps));
+
+  await page.evaluate(() => window.__c4.setMode('flows', ''));
+  await sleep(300);
+  const flow = await page.evaluate(() => document.querySelectorAll('#canvas-mirror .mirror-flow li').length);
+  check('R12 flows mode numbers the connections', flow >= 1, String(flow));
+
+  await page.evaluate(() => window.__c4.setMode('tags', 'core'));
+  await sleep(300);
+  const tagEmph = await page.evaluate(() => window.C4Canvas.state().emphasis);
+  check('R12 tags mode highlights the tagged elements', tagEmph >= 1, String(tagEmph));
+
+  await page.evaluate(() => window.__c4.setMode('future', ''));
+  await sleep(300);
+  const futEmph = await page.evaluate(() => window.C4Canvas.state().emphasis);
+  check('R12 current↔future highlights future/deprecated elements', futEmph >= 1, String(futEmph));
+  await page.evaluate(() => window.__c4.setMode('view', ''));
+
+  // V4: large graphs are culled and use LOD
+  const big = { nodes: [{ id: 'sys://big', type: 'System', name: 'big', parent: null, evidence: ['a'] }], edges: [] };
+  for (let i = 0; i < 200; i++) {
+    big.nodes.push({ id: `component://big/c${i}`, type: 'Component', name: `c${i}`, parent: 'sys://big', evidence: ['a'] });
+  }
+  const bigSaved = await fetch(`${BASE}/api/models/bigcanvas`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: big }) });
+  check('R12 large canvas fixture saved', bigSaved.ok, `put=${bigSaved.status}`);
+  await loadModel(page, 'bigcanvas');
+  await sleep(500);
+  const fit = await page.evaluate(() => window.C4Canvas.state());
+  await page.evaluate(() => window.C4Canvas.setZoom(4));
+  await sleep(200);
+  const zoomed = await page.evaluate(() => window.C4Canvas.state());
+  await page.evaluate(() => window.C4Canvas.setZoom(0.1));
+  await sleep(200);
+  const lodState = await page.evaluate(() => window.C4Canvas.state());
+  check('R12 large graphs cull off-screen cards and use LOD',
+    fit.drawn === fit.nodes && fit.nodes >= 200 && zoomed.drawn < zoomed.nodes && lodState.lod !== 'full',
+    JSON.stringify({ fit, zoomed, lod: lodState.lod }));
+
+  await page.click('#renderer-toggle');
+  await sleep(300);
+  const off = await page.evaluate(() => document.getElementById('canvas-wrap').classList.contains('canvas-renderer'));
+  check('R12 the renderer toggles back to SVG', off === false, String(off));
+  await page.close();
+}
+
 async function runLive(browser) {
   await putConfig({
     llm: { mode: 'mock', model: 'test-model' },
@@ -3629,6 +3791,7 @@ async function runLive(browser) {
     await runSplit(browser);
     await runAgentToolsUi(browser);
     await runProjectManage(browser);
+    await runCanvasRenderer(browser);
     await runLive(browser);
   } finally {
     await browser.close();
