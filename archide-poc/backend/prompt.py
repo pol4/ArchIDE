@@ -6,8 +6,24 @@ model (or CLI agent) can produce a valid graph, plus the context constraints and
 """
 from __future__ import annotations
 
-SYSTEM_PROMPT = """You are an architecture reconstruction agent for ArchIDE.
+EDGE_RULES = (
+    "## Edge endpoint rules (a graph that violates these is rejected)\n"
+    "- `contains` — use the node `parent` field, not an edge.\n"
+    "- `depends_on` — any node -> any node.\n"
+    "- `reads`/`writes` — must involve a `DataEntity` or `DataStore`.\n"
+    "- `exposes` — System/Container/Component -> `Interface`.\n"
+    "- `implements`/`realizes` — `Component` -> `Interface`.\n"
+    "- `flows_to` — both endpoints must be data/process (DataStore/DataEntity/Process/Activity/Component).\n"
+    "- `emits` — `Transition`/`State`/`StateMachine` -> `Event`.\n"
+    "- `allowed` — `Role`/`Permission` -> `Operation`/`Interface`.\n"
+    "- `governs` — source must be a `Policy`.\n"
+    "- `aggregates` — target must be an `AggregationInterface`.\n"
+    "- `satisfies`/`constrains`/`verifies` — must involve a `Requirement`.\n"
+    "- `calls`/`publishes`/`subscribes`/`consumes` — any structural/interface node -> any.\n"
+)
 
+
+SYSTEM_PROMPT = """You are an architecture reconstruction agent for ArchIDE.
 Your job: reconstruct the system architecture **strictly from the source code**.
 Derive every node and edge from concrete code artifacts - modules, packages,
 entry points, imports, class/function declarations, configuration and manifests.
@@ -161,7 +177,7 @@ def build_aspect_prompt(repo_name: str, aspect: str, node_types, edge_types, anc
     body = ASPECT_PROMPT.format(aspect=aspect, types=type_list, edges=edge_list,
                                 anchors=anchor_list, graph_json=graph_json,
                                 extra=ASPECT_EXTRA_FIELDS.get(aspect, ""))
-    return f"{body}\n\n## Target repository\nName: {repo_name}\n" + _sources_block(relevant_sources)
+    return f"{body}\n\n{EDGE_RULES}\n## Target repository\nName: {repo_name}\n" + _sources_block(relevant_sources)
 
 
 RECONCILE_PROMPT = """You are repairing an EXISTING architecture graph.
@@ -241,6 +257,7 @@ def build_design_prompt(repo_name: str, constraints, max_repairs: int) -> str:
     """Prompt for a documentation-only base pass (Ф8.4, design mode)."""
     budget = constraints.get("max_chars", 400000) if isinstance(constraints, dict) else 400000
     return (DESIGN_PROMPT.format(max_repairs=max_repairs)
+            + "\n" + EDGE_RULES
             + f"\nTarget system name: {repo_name}\nBudget: {budget} chars of material.\n")
 
 
@@ -251,7 +268,7 @@ def build_prompt(
     max_repairs: int = 3,
     source: str = "code",
 ) -> str:
-    parts = [SYSTEM_PROMPT, f"\n## Target repository\nName: {repo_name}"]
+    parts = [SYSTEM_PROMPT, EDGE_RULES, f"\n## Target repository\nName: {repo_name}"]
     block = _constraints_block(constraints)
     if block:
         parts.append("\n" + block)

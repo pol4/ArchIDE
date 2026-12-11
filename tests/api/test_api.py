@@ -2020,6 +2020,12 @@ def main() -> int:
           and "deployment" in design.lower() and "quality" in design.lower(),
           design[:200])
 
+    # R11: the prompt states the edge endpoint rules (convergence)
+    from backend.prompt import build_prompt as _build_prompt
+    _pr = _build_prompt("x", {"max_chars": 1000})
+    check("R11 edge endpoint rules are in the prompt",
+          "Edge endpoint rules" in _pr and "`flows_to`" in _pr and "`reads`" in _pr, _pr[-300:])
+
     from backend import merge as merge_mod  # noqa: E402
 
     demo = {"nodes": [
