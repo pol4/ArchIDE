@@ -131,7 +131,7 @@ const LEVEL_LABELS = ["System (L1)", "Container (L2)", "Component (L3)", "Module
 const $ = (id) => document.getElementById(id);
 const CONFIG_FIELDS = [
   "base_url", "api_key", "model", "mode", "timeout", "max_repairs", "runner",
-  "max_chars", "compress_at", "strategy",
+  "max_chars", "compress_at", "strategy", "max_context",
 ];
 
 const state = {

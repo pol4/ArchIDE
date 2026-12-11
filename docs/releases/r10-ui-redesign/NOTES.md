@@ -34,3 +34,6 @@
   Покрытие: `PRJ a project can be deleted`, `PRJ deleting an unknown project is 404`,
   `PRJ the project pane offers close and delete`, `PRJ deleting a project removes it from the list`,
   `PRJ closing a project clears the active selection`.
+- **Настройки:** `llm.max_context_chars` (Session context budget) — поле в Setup, включено в
+  автосохранение (`CONFIG_FIELDS`). Покрытие: `UI-1 the session context budget is configurable in Setup`,
+  `UI-1 the session context budget is saved`.

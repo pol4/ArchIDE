@@ -243,3 +243,13 @@ def next_steps(graph: dict) -> list[str]:
     steps = [f"reconstruct aspect `{a}`" for a in cov.get("missing_aspects", [])]
     steps += [f"add C4 level `{name}`" for name in cov.get("missing_levels", [])]
     return steps
+
+
+def coverage_targets(graph: dict, attempted=None, limit: int = 0) -> list[str]:
+    """Aspects still missing and not yet attempted — the coverage-loop targets (R11/A3.3)."""
+    cov = coverage_report(graph)
+    done = set(attempted or [])
+    targets = [a for a in cov.get("missing_aspects", []) if a not in done]
+    if limit and limit > 0:
+        targets = targets[:limit]
+    return targets

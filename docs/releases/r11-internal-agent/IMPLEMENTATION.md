@@ -70,10 +70,22 @@
   (`server.py` `_guard`), т.е. агент валидируется **единым формальным валидатором** — причина
   «formal validator unreachable (401) → weaker local validator» устранена. Покрытие:
   `tests/api/test_api.py` (`R11/A1 stateless /api/validate доступен агенту без сессии`).
+- **A7 (retrieval-first) — сделано (opt-in `context.agent_retrieval`):** базовое сообщение
+  несёт **карту репо** (`build_repo_map`: файл → символы) и инструкцию пользоваться
+  инструментами, вместо всего исходника; агент читает нужное по требованию. Покрытие:
+  `R11/A7 retrieval-first sends a repo map, not the full source`. (Смена дефолта — после
+  стабилизации на реальных прогонах.)
+- **A1.4 — сделано:** repo-инструменты агента (dependency-free, поверх собранных файлов):
+  `repo_map` (карта символов по языкам), `symbol_def`/`symbol_ref`, `deps` (импорты) — агент
+  видит структуру и читает нужное, а не «весь репозиторий». Покрытие:
+  `R11/A1.4 repo_map gives the agent a symbol map`.
 - **A1.2 — сделано:** stateless ACI-инструменты графа — `POST /api/graph/apply`
   (инкрементальные ops через gate; возвращает граф + `validation` + `violations`),
   `POST /api/graph/coverage`, `POST /api/graph/view`; доступны агенту без OIDC-сессии.
   Покрытие: `R11/A1 graph/apply …`, `graph/coverage …`, `graph/view …` (API-тесты).
+- **A2.3 — сделано:** сид аспектов на парсерах: из HTTP-роутов строятся узлы
+  **Interface/Operation** и ребро **`exposes`** (Component→Interface) с `evidence`.
+  Покрытие: `R11/A2 seed derives interfaces/operations from routes`.
 - **A2 — сделано (tool):** детерминированный сид структуры `backend/seed.py` +
   stateless `POST /api/seed` (C4-скелет с `evidence`, валиден; из импортов строятся
   `depends_on`-рёбра — A2.2). Покрытие:
@@ -82,6 +94,10 @@
 - **A3 (ядро) — сделано:** детерминированный план покрытия `merge.next_steps(graph)`
   (что дособрать: аспекты/уровни), отдаётся в `POST /api/graph/coverage` (`next_steps`).
   Покрытие: `R11/A3 graph/coverage plans the next steps (deterministic)`.
+- **A3.3 — сделано:** **coverage-loop** в раннере (opt-in `context.coverage_loop`): по
+  `merge.coverage_targets(graph, attempted, limit)` дособираются отсутствующие аспекты
+  (в пределах `coverage_rounds`); событие `coverage loop: …`. Покрытие:
+  `R11/A3 coverage loop targets the missing aspects`.
 - **A1.3 / A3.2 — сделано (в раннере):** `reconstruct` строит детерминированный сид из
   репозитория и использует его как «пол» (если base-проход вернул пусто); по завершении
   эмитятся события `seed: …` и `next steps: …` (план покрытия). Покрытие:
@@ -106,13 +122,23 @@
   `R11/A6 the agent refuses a tool outside the permission set`.
 - **A6 (бюджет) — сделано:** `llm.max_llm_calls` останавливает «разбежавшийся» цикл с
   понятной ошибкой. Покрытие: `R11/A6 the agent enforces an LLM call budget`.
+- **A6.2 (токен-бюджет) — сделано:** приблизительный расход токенов (chars/4), лимит
+  `llm.max_tokens_budget`; событие метрик теперь `metrics: … tokens≈N …`. Покрытие:
+  `R11/A6 the agent enforces a token budget`.
 - **A4 (режимы) — сделано:** режим агента (`options.mode`) выбирает набор инструментов
   (`runner.mode_tools`: `explore` → read-only+req_extract; `verify` → read-only;
   иначе — все); раннер эмитит `agent mode: …`. Покрытие:
   `R11/A4 agent modes restrict the tool set`, `S2 the run reports the agent mode`.
+- **A4.2 (память/режимы) — сделано:** режим **`plan`** (read-only, без правок графа);
+  при усечении сессии (`_fit`) сохраняется **маркер «condensed-memory»** о числе
+  отброшенных ходов. Покрытие: `R11/A4 plan mode is read-only`,
+  `R11/A4 trimming keeps a condensed-memory marker`.
 - **A5+ (design через harness) — сделано:** design-прогон (описание/документы) использует
   tool-loop (`req_extract`) — e2e с docs-only репозиторием и stub-LLM. Покрытие:
   `R11/A5 a design run uses the tool harness`.
+- **A6.3 (метрики в meta) — сделано:** `reconstruct` кладёт в `meta` — `coverage`,
+  `coverage_next_steps`, `metrics` (строка метрик агента) — доступно UI/Report из записи прогона.
+  Покрытие: `R11/A6 the run meta carries coverage and agent metrics`.
 - **A6 (scripted provider) — сделано:** режим `llm.mode="script"` — детерминированные
   ответы из `llm.script` (без сервера) для тестов и воспроизводимых агентных прогонов.
   Покрытие: `R11/A6 the scripted provider returns scripted replies in order`.

@@ -11,6 +11,7 @@ with a snippet of the offending response.
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 
@@ -24,7 +25,28 @@ REPAIR_INSTRUCTION = (
 )
 
 
-def build_messages(prompt: str, files: FileList) -> list[dict]:
+def build_repo_map(files: FileList) -> str:
+    """R11/A7: a compact file→symbols map, so the agent retrieves on demand."""
+    lines = []
+    for name, content in sorted(files):
+        ext = os.path.splitext(name)[1].lower().lstrip(".")
+        syms = _symbols(content, ext)[:8]
+        suffix = f"  [{', '.join(syms)}]" if syms else f"  ({len(content.splitlines())} lines)"
+        lines.append(f"- {name}{suffix}")
+    return "\n".join(lines)
+
+
+def build_messages(prompt: str, files: FileList, retrieval: bool = False) -> list[dict]:
+    if retrieval:
+        user = (
+            f"{prompt}\n\n"
+            f"## Repository map ({len(files)} files; symbols per file)\n{build_repo_map(files)}\n\n"
+            "## How to work\n"
+            "The full source is NOT provided. Inspect it with the tools:\n"
+            "- `repo_map`, `list`, `read` (a file, up to 100 lines), `search`, `symbol_def`/`symbol_ref`, `deps`.\n"
+            "Reply with ONLY the graph JSON {\"nodes\": [...], \"edges\": [...]} when ready.\n"
+        )
+        return [{"role": "user", "content": user}]
     tree = "\n".join(f"- {name}" for name, _ in files)
     body = "\n\n".join(f"### FILE: {name}\n```\n{content}\n```" for name, content in files)
     user = (
@@ -349,7 +371,42 @@ def _validate(llm: dict, graph: dict, emit=None) -> list[str]:
 # R11/A1.3: agent tools. The model may answer with a tool request instead of the
 # graph; the loop executes it and feeds a compact result back. Read-only repo
 # tools (`list/read/search`) plus incremental graph edits (`graph_apply`).
-_TOOL_NAMES = {"list", "read", "search", "req_extract", "graph_apply"}
+_TOOL_NAMES = {"list", "read", "search", "req_extract", "graph_apply",
+               "repo_map", "symbol_def", "symbol_ref", "deps"}
+
+# R11/A1.4: a dependency-free symbol map (regex per language) so the agent can
+# see structure and pick files to read, instead of stuffing the whole repo.
+_EXT_DEFS = {
+    "py": re.compile(r"^\s*(?:async\s+)?(?:def|class)\s+([A-Za-z_]\w*)", re.M),
+    "js": re.compile(r"^\s*(?:export\s+)?(?:async\s+)?(?:function|class)\s+([A-Za-z_$][\w$]*)"
+                     r"|^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=", re.M),
+    "go": re.compile(r"^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)", re.M),
+    "java": re.compile(r"^\s*(?:public|private|protected)?\s*(?:static\s+)?(?:final\s+)?"
+                       r"(?:class|interface|enum)\s+([A-Za-z_]\w*)", re.M),
+    "rb": re.compile(r"^\s*(?:def|class|module)\s+([A-Za-z_]\w*[!?]?)", re.M),
+    "rs": re.compile(r"^\s*(?:pub\s+)?(?:fn|struct|enum|trait)\s+([A-Za-z_]\w*)", re.M),
+}
+for _alias in ("jsx", "tsx", "mjs", "cjs", "ts"):
+    _EXT_DEFS[_alias] = _EXT_DEFS["js"]
+
+
+def _symbols(content: str, ext: str) -> list[str]:
+    rx = _EXT_DEFS.get(ext)
+    if not rx:
+        return []
+    names: list[str] = []
+    for m in rx.finditer(content or ""):
+        names.append(next((g for g in m.groups() if g), ""))
+    return [n for n in names if n]
+
+
+def _imports_of(content: str) -> list[str]:
+    imps: set[str] = set()
+    for a, b in re.findall(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))", content or "", re.M):
+        imps.add(a or b)
+    for spec in re.findall(r"(?:from\s+|require\(\s*)['\"]([^'\"]+)['\"]", content or ""):
+        imps.add(spec)
+    return sorted(imps)
 
 
 def _json_candidates(text: str):
@@ -407,6 +464,30 @@ def _run_tool(name: str, args: dict, files: FileList) -> dict:
                 if text and pattern.search(text):
                     out.append({"path": path, "text": text[:200]})
         return {"requirements": out[:100]}
+    if name == "repo_map":
+        out = []
+        for path, content in sorted(by_path.items()):
+            names = _symbols(content, os.path.splitext(path)[1].lower().lstrip("."))
+            if names:
+                out.append({"path": path, "symbols": names[:8], "lines": len(content.splitlines())})
+        out.sort(key=lambda s: (-len(s["symbols"]), s["path"]))
+        return {"map": out[:80], "files": len(by_path)}
+    if name == "symbol_def":
+        sym = str(args.get("name") or "")
+        if not sym:
+            return {"error": "name required"}
+        rx = re.compile(r"\b(?:def|class|function|interface|type|enum|struct|func)\s+" + re.escape(sym) + r"\b")
+        return {"definitions": [p for p, c in sorted(by_path.items()) if rx.search(c)][:50]}
+    if name == "symbol_ref":
+        sym = str(args.get("name") or "")
+        if not sym:
+            return {"error": "name required"}
+        rx = re.compile(r"\b" + re.escape(sym) + r"\b")
+        return {"references": [p for p, c in sorted(by_path.items()) if rx.search(c)][:50]}
+    if name == "deps":
+        path = str(args.get("path") or "")
+        content = by_path.get(path) or next((c for p, c in by_path.items() if p.endswith(path)), "")
+        return {"path": path, "imports": _imports_of(content)[:50]}
     return {"error": f"unknown tool: {name}"}
 
 
@@ -456,9 +537,12 @@ class Session:
         self.files = files
         self.llm = llm
         self.emit = on_event or (lambda *_a: None)
+        self.retrieval = bool(llm.get("retrieval"))   # R11/A7: map + tools, not full source
         self.messages: list[dict] = []
         self.working_graph: dict = {"nodes": [], "edges": []}   # R11/A1.3 graph_apply target
         self.llm_calls = 0                                       # R11/A6 metrics
+        self.used_tokens = 0                                     # R11/A6.2 approx token spend
+        self._chars = 0
 
     def _fit(self) -> None:
         """Keep the conversation inside the context budget (Ф3.11).
@@ -484,7 +568,12 @@ class Session:
         if len(self.messages) <= 3:
             keep = [dict(m) for m in self.messages]
         else:
-            keep = [dict(self.messages[0])] + [dict(m) for m in self.messages[-2:]]
+            # R11/A4.2: keep a condensed-memory marker so the model knows material
+            # dropped out, instead of silently losing the middle of the run.
+            dropped = len(self.messages) - 3
+            keep = [dict(self.messages[0]),
+                    {"role": "user", "content": f"[condensed: {dropped} earlier turn(s) dropped to fit the context]"}]
+            keep += [dict(m) for m in self.messages[-2:]]
         # cap the material first, then the newest, then the middle, until it fits
         order = [0] + [i for i in range(len(keep) - 1, 0, -1)]
         for index in order:
@@ -504,12 +593,13 @@ class Session:
             emit("reasoning", "mock mode: building the graph from the file tree")
             graph = mock_graph(self.repo_name, self.files)
             emit("status", f"validated graph: {len(graph['nodes'])} nodes, {len(graph['edges'])} edges, ok")
-            emit("status", f"metrics: llm_calls=0 tool_steps=0 nodes={len(graph['nodes'])} edges={len(graph['edges'])}")
+            emit("status", f"metrics: llm_calls=0 tool_steps=0 tokens=0 "
+                           f"nodes={len(graph['nodes'])} edges={len(graph['edges'])}")
             return graph
 
         max_repairs = int(llm.get("max_repairs", 3))
         if include_files or not self.messages:
-            self.messages = self.messages + build_messages(prompt, self.files)
+            self.messages = self.messages + build_messages(prompt, self.files, retrieval=self.retrieval)
         else:
             self.messages = self.messages + [{"role": "user", "content": prompt}]
         self._fit()   # every request must fit the context budget
@@ -522,6 +612,10 @@ class Session:
         tool_steps = 0
         max_tools = int(llm.get("max_tool_steps", 8))
         max_calls = int(llm.get("max_llm_calls") or 0)
+        try:
+            budget_tokens = int(llm.get("max_tokens_budget") or 0)
+        except (TypeError, ValueError):
+            budget_tokens = 0
         while True:
             if max_calls and self.llm_calls >= max_calls:
                 raise ValueError(f"LLM call budget exceeded ({self.llm_calls}/{max_calls}); "
@@ -533,6 +627,14 @@ class Session:
                 emit("reasoning", message["reasoning"])
             if content:
                 emit("output", content)
+
+            # R11/A6.2: approximate token budget (chars/4); each call resends the
+            # history, so the spend reflects real prompt growth.
+            self._chars += sum(len(str(m.get("content") or "")) for m in self.messages) + len(content)
+            self.used_tokens = self._chars // 4
+            if budget_tokens and self.used_tokens > budget_tokens:
+                raise ValueError(f"token budget exceeded (~{self.used_tokens}/{budget_tokens}); "
+                                 "raise llm.max_tokens_budget")
 
             # R11/A1.3: the model may request a tool instead of emitting the graph
             tool = _parse_tool(content)
@@ -596,7 +698,7 @@ class Session:
         else:
             emit("status", f"validated graph: {len(graph['nodes'])} nodes, {len(graph['edges'])} edges, ok")
         emit("status", f"metrics: llm_calls={self.llm_calls} tool_steps={tool_steps} "
-                       f"nodes={len(graph['nodes'])} edges={len(graph['edges'])}")
+                       f"tokens≈{self.used_tokens} nodes={len(graph['nodes'])} edges={len(graph['edges'])}")
         return graph
 
 

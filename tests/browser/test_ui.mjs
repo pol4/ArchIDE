@@ -3515,6 +3515,29 @@ async function runProjectManage(browser) {
   await page.close();
 }
 
+async function runSetupContext(browser) {
+  // 1) llm.max_context_chars is configurable in Setup and round-trips through Save.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await page.click('#setup-open');
+  await sleep(300);
+  const field = await page.$('#max_context');
+  check('UI-1 the session context budget is configurable in Setup', !!field);
+  await page.$eval('#max_context', (el) => { el.value = '123000'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.click('#save');
+  await sleep(600);
+  const cfg = await (await fetch(`${BASE}/api/config`)).json();
+  check('UI-1 the session context budget is saved', (cfg.llm || {}).max_context_chars === 123000,
+    String((cfg.llm || {}).max_context_chars));
+  await page.$eval('#setup-close', (el) => el.click());
+  await sleep(200);
+  await page.close();
+}
+
 async function runCanvasRenderer(browser) {
   // R12: the C4 canvas renderer (render2d.js) draws object cards + an a11y mirror,
   // and (V2) supports drag, delete-from-view, the add-palette and object details.
@@ -3791,6 +3814,7 @@ async function runLive(browser) {
     await runSplit(browser);
     await runAgentToolsUi(browser);
     await runProjectManage(browser);
+    await runSetupContext(browser);
     await runCanvasRenderer(browser);
     await runLive(browser);
   } finally {

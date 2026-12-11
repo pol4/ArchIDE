@@ -40,6 +40,9 @@ SKIP_DIRS = {
 
 _PY_IMPORT = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))", re.M)
 _JS_IMPORT = re.compile(r"(?:from\s+|require\(\s*)['\"]([^'\"]+)['\"]")
+# R11/A2.3: HTTP routes → Interface/Operation nodes (with an `exposes` edge).
+_ROUTE = re.compile(r"(?:@\w+(?:\.\w+)*|(?:app|router|server|api))\.(get|post|put|delete|patch|route)\("
+                    r"\s*['\"]([^'\"]+)['\"]", re.I)
 
 
 def _imports(content: str) -> set[str]:
@@ -139,6 +142,7 @@ def seed_structure(files, prefix: str = "app", max_modules: int = 300) -> dict:
     modules = 0
     seen_components: dict[str, str] = {}
     owner_of: dict[str, str] = {}   # source path -> owning Module (or Component) id
+    comp_of: dict[str, str] = {}    # source path -> owning Component id
     for path, _ in sources:
         parent = str(Path(path).parent)
         rel = parent[len(root_of(path)):].strip("/") if root_of(path) not in ("", ".") else parent
@@ -151,6 +155,7 @@ def seed_structure(files, prefix: str = "app", max_modules: int = 300) -> dict:
             nodes.append({"id": comp_id, "type": "Component", "name": comp_name,
                           "parent": cid, "evidence": [path]})
         comp_id = seen_components[ckey]
+        comp_of[path] = comp_id
         owner = comp_id
         if modules < max_modules:
             mod_id = f"module://{_slug(prefix)}/{_slug(path)}"
@@ -179,5 +184,26 @@ def seed_structure(files, prefix: str = "app", max_modules: int = 300) -> dict:
             seen_edges.add((owner, target))
             edges.append({"source": owner, "target": target, "type": "depends_on",
                           "evidence": [path]})
+
+    # A2.3: derive interfaces/operations from HTTP routes (deterministic)
+    for path, content in sources:
+        comp = comp_of.get(path)
+        if not comp:
+            continue
+        ops = []
+        for m in _ROUTE.finditer(content or ""):
+            method = m.group(1).upper()
+            if method == "ROUTE":
+                method = "GET"
+            ops.append((method, m.group(2)))
+        if not ops:
+            continue
+        iface_id = f"iface://{_slug(prefix)}/{_slug(path)}"
+        nodes.append({"id": iface_id, "type": "Interface", "name": f"{Path(path).name} API",
+                      "parent": comp, "evidence": [path]})
+        edges.append({"source": comp, "target": iface_id, "type": "exposes", "evidence": [path]})
+        for i, (method, route) in enumerate(ops[:20]):
+            nodes.append({"id": f"operation://{_slug(prefix)}/{_slug(path)}/{i}", "type": "Operation",
+                          "name": f"{method} {route}", "parent": iface_id, "evidence": [path]})
 
     return {"nodes": nodes, "edges": edges}

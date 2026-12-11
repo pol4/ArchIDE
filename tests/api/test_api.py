@@ -146,6 +146,11 @@ def main() -> int:
     check("S2 the run reports the agent mode",
           any(e.get("text", "").startswith("agent mode:") for e in events),
           str([e.get("text") for e in events if e.get("text", "").startswith("agent mode:")][:1]))
+    check("R11/A6 the run meta carries coverage and agent metrics",
+          isinstance(snap.get("meta", {}).get("coverage"), dict)
+          and snap["meta"]["coverage"].get("levels") is not None
+          and bool(snap["meta"].get("metrics")),
+          str(sorted((snap.get("meta") or {}).keys())))
 
     # Ф2.1 - metamodel registry + model persistence
     _, mm = req("GET", "/api/metamodel")
@@ -217,6 +222,12 @@ def main() -> int:
     check("R11/A3 graph/coverage plans the next steps (deterministic)",
           any("aspect" in s for s in (r.get("next_steps") or [])), str(r.get("next_steps"))[:160])
 
+    from backend.merge import coverage_targets as _ct
+    _targets = _ct(base_graph, ["data"], 2)
+    check("R11/A3 coverage loop targets the missing aspects",
+          isinstance(_targets, list) and len(_targets) == 2 and "data" not in _targets,
+          str(_targets))
+
     req("PUT", "/api/models/planner", {"graph": {"nodes": [
         {"id": "system://p", "type": "System", "name": "p", "parent": None, "evidence": ["a.py"]},
         {"id": "container://p/c", "type": "Container", "name": "c", "parent": "system://p",
@@ -245,6 +256,19 @@ def main() -> int:
     check("R11/A2 seed derives depends_on edges from imports",
           any(e.get("type") == "depends_on" for e in g.get("edges", [])),
           str(g.get("edges"))[:160])
+
+    st, r = req("POST", "/api/seed", {"name": "apiseed", "files": [
+        {"path": "svc/package.json", "content": "{}"},
+        {"path": "svc/src/api.py", "content": "from fastapi import FastAPI\napp=FastAPI()\n"
+                                              "@app.get('/health')\ndef health(): return {}\n"},
+    ]})
+    ag = r.get("graph") or {}
+    ops = [n for n in ag.get("nodes", []) if n.get("type") == "Operation"]
+    check("R11/A2 seed derives interfaces/operations from routes",
+          st == 200 and any(n.get("type") == "Interface" for n in ag.get("nodes", []))
+          and any(n.get("name") == "GET /health" for n in ops)
+          and any(e.get("type") == "exposes" for e in ag.get("edges", []))
+          and r["validation"]["ok"] is True, f"{st} {str(ag)[:160]}")
 
     st, _ = req("POST", "/api/seed", {"nope": 1})
     check("R11/A2 seed rejects missing files (400)", st == 400, str(st))
@@ -302,6 +326,57 @@ def main() -> int:
         agent_core.call_llm = _orig2
     check("R11/A1.3 the agent applies graph ops through the gate", _ok2,
           f"calls={_calls2['n']} events={[t for _k, t in _seen2][:4]}")
+
+    # R11/A1.4 - repo tools give the agent a symbol map / defs / deps (retrieval)
+    _calls_rc = {"n": 0}
+
+    def _fake_call_rc(_llm, _messages):
+        _calls_rc["n"] += 1
+        if _calls_rc["n"] == 1:
+            return {"content": '{"tool": "repo_map", "args": {}}'}
+        return {"content": json.dumps({"nodes": [
+            {"id": "system://r", "type": "System", "name": "r", "parent": None, "evidence": ["a.py"]}],
+            "edges": []})}
+
+    _orig_rc = agent_core.call_llm
+    agent_core.call_llm = _fake_call_rc
+    _seen_rc: list = []
+    try:
+        _sr = agent_core.Session("r", [("a.py", "def foo():\n    return 1\n"),
+                                       ("b.js", "import {foo} from './a';\nexport function baz() {}\n")],
+                                 {"mode": "live", "max_repairs": 1})
+        _sr.emit = lambda kind, text: _seen_rc.append((kind, text))
+        _gr = _sr.ask("map", include_files=True)
+        _msgs = " ".join(str(m.get("content") or "") for m in _sr.messages)
+        _ok_rc = (any("tool `repo_map`" in t for _k, t in _seen_rc) and "foo" in _msgs
+                  and (_gr.get("nodes") or [{}])[0].get("id") == "system://r")
+    finally:
+        agent_core.call_llm = _orig_rc
+    check("R11/A1.4 repo_map gives the agent a symbol map", _ok_rc,
+          f"events={[t for _k, t in _seen_rc][:3]}")
+
+    # R11/A7 - retrieval-first sends a repo map, not the full source
+    _captured = {}
+
+    def _fake_ret(_l, _m):
+        _captured["msgs"] = _m
+        return {"content": json.dumps({"nodes": [
+            {"id": "system://x", "type": "System", "name": "x", "parent": None, "evidence": ["svc/a.py"]}],
+            "edges": []})}
+
+    _orig_ret = agent_core.call_llm
+    agent_core.call_llm = _fake_ret
+    try:
+        _rr = agent_core.Session("x", [("svc/a.py", "SECRET_BODY_MARKER = 1\ndef foo():\n    return 1\n")],
+                                 {"mode": "live", "retrieval": True, "max_repairs": 1})
+        _rr.emit = lambda *a: None
+        _rr.ask("build", include_files=True)
+        _base = " ".join(str(m.get("content") or "") for m in _captured.get("msgs", []))
+        _ok_ret = ("## Repository map" in _base and "svc/a.py" in _base and "foo" in _base
+                   and "SECRET_BODY_MARKER" not in _base)
+    finally:
+        agent_core.call_llm = _orig_ret
+    check("R11/A7 retrieval-first sends a repo map, not the full source", _ok_ret, _base[:160])
 
     # R11/A5 - requirement extraction from documents (synthesis), deterministic
     _calls3 = {"n": 0}
@@ -372,6 +447,22 @@ def main() -> int:
         agent_core.call_llm = _orig5
     check("R11/A6 the agent enforces an LLM call budget", _budget_raised, str(_budget_raised))
 
+    # R11/A6.2 - a token budget stops a runaway loop (approximate chars/4)
+    _orig_tb = agent_core.call_llm
+    agent_core.call_llm = lambda _l, _m: {"content": '{"tool": "list", "args": {}}' + " " * 400}
+    _tb_raised = False
+    try:
+        _stb = agent_core.Session("t", [("a.py", "x")],
+                                  {"mode": "live", "max_repairs": 0, "max_tokens_budget": 5})
+        _stb.emit = lambda *a: None
+        try:
+            _stb.ask("x", include_files=True)
+        except ValueError as exc:
+            _tb_raised = "token budget exceeded" in str(exc)
+    finally:
+        agent_core.call_llm = _orig_tb
+    check("R11/A6 the agent enforces a token budget", _tb_raised, str(_tb_raised))
+
     # R11/A4 - agent modes select the allowed tool set
     from backend import runner as _runner
     check("R11/A4 agent modes restrict the tool set",
@@ -379,6 +470,17 @@ def main() -> int:
           and _runner.mode_tools("explore") == ["list", "read", "search", "req_extract"]
           and _runner.mode_tools("nonsense") is None,
           str(_runner.MODE_TOOLS))
+    check("R11/A4 plan mode is read-only",
+          _runner.mode_tools("plan") is not None and "graph_apply" not in _runner.mode_tools("plan"),
+          str(_runner.mode_tools("plan")))
+
+    # R11/A4.2 - trimming keeps a condensed-memory marker
+    _mem = agent_core.Session("m", [("a.py", "x")], {"mode": "live", "max_context_chars": 400})
+    _mem.messages = [{"role": "user", "content": "base " + "x" * 400}] + \
+        [{"role": "user", "content": f"turn {i} " + "y" * 200} for i in range(6)]
+    _mem._fit()
+    _mt = " ".join(str(m.get("content") or "") for m in _mem.messages)
+    check("R11/A4 trimming keeps a condensed-memory marker", "[condensed:" in _mt, _mt[:120])
 
     # R11/A4++ - parallel aspect subagents merge serially and safely (deterministic)
     from backend import parallel as _parallel

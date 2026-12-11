@@ -26,13 +26,14 @@ from pathlib import Path
 from . import agents, config as config_mod, gateway, runtime, sandbox
 from .compress import compress
 from .context import collect_files
-from .merge import merge_graphs
+from .merge import merge_graphs, coverage_targets, coverage_report, next_steps
 from .seed import seed_structure
 
 # R11/A4: agent modes. `None` -> all tools; a list restricts the tool set.
 MODE_TOOLS = {
     "reconstruct": None,
     "design": None,
+    "plan": ["list", "read", "search", "repo_map", "symbol_def", "symbol_ref", "deps", "req_extract"],
     "explore": ["list", "read", "search", "req_extract"],
     "verify": ["list", "read", "search"],
 }
@@ -331,7 +332,14 @@ def _run_pass(agent, source, repo_name, files, constraints, max_repairs, output_
 
 
 def reconstruct(repo: str, agent_id: str, cfg: dict, run=None, options: dict | None = None) -> tuple[dict, dict]:
-    emit = run.add_event if run else (lambda *_a: None)
+    raw_emit = run.add_event if run else (lambda *_a: None)
+    metrics_holder = {"text": None}
+
+    def emit(kind, text):  # noqa: ANN001 - captures the agent metrics line into meta
+        if kind == "status" and isinstance(text, str) and text.startswith("metrics:"):
+            metrics_holder["text"] = text
+        raw_emit(kind, text)
+
     emit("status", f"run started for `{repo}`")
 
     agent = agents.get_agent(agent_id)
@@ -359,6 +367,8 @@ def reconstruct(repo: str, agent_id: str, cfg: dict, run=None, options: dict | N
         # R11/A4: the agent mode selects the allowed tool set (default: all)
         mode = str((options or {}).get("mode") or "reconstruct")
         llm["allowed_tools"] = mode_tools(mode)
+        # R11/A7: retrieval-first — send a repo map and let the agent read on demand
+        llm["retrieval"] = bool(ctx_cfg.get("agent_retrieval"))
         emit("status", f"agent mode: {mode}")
 
         # ---- pass 1: reconstruct from source code (or design from documents)
@@ -441,6 +451,20 @@ def reconstruct(repo: str, agent_id: str, cfg: dict, run=None, options: dict | N
         # ---- Ф3.9: reconciliation — let the agent fill gaps, then report
         if ctx_cfg.get("reconcile_fix", True):
             graph = _run_reconcile_fix(session, graph, emit)
+
+        # ---- R11/A3.3: coverage loop — collect the aspects still missing (opt-in)
+        if ctx_cfg.get("coverage_loop") and llm.get("mode") != "mock":
+            attempted = list(ctx_cfg.get("aspect_list") or [])
+            for _ in range(max(1, int(ctx_cfg.get("coverage_rounds", 1) or 1))):
+                targets = coverage_targets(graph, attempted, 0)
+                if not targets:
+                    break
+                emit("status", "coverage loop: " + ", ".join(targets))
+                loop_cfg = dict(ctx_cfg)
+                loop_cfg["aspect_list"] = targets
+                graph = _run_aspect_passes(agent, repo_path, code_files, graph, loop_cfg, llm, runner,
+                                           cfg, run, emit, max_repairs, output_path, session=session)
+                attempted.extend(targets)
         if ctx_cfg.get("reconcile_report", True):
             _report_reconciliation(graph, emit)
 
@@ -491,6 +515,9 @@ def reconstruct(repo: str, agent_id: str, cfg: dict, run=None, options: dict | N
             "repo_path": str(repo_path),
             "files": len(code_files),
             "context": code_report,
+            "coverage": coverage_report(graph),
+            "coverage_next_steps": next_steps(graph),
+            "metrics": metrics_holder["text"],
         })
         return graph, meta
     finally:
