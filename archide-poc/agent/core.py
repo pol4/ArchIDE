@@ -544,6 +544,17 @@ class Session:
         self.used_tokens = 0                                     # R11/A6.2 approx token spend
         self._chars = 0
 
+    def reset_keep_base(self) -> None:
+        """R11: keep only the opening (base) message between passes.
+
+        A single conversation reused by every aspect pass accumulates the whole
+        run and eventually hits the context budget (then `_fit` silently trims).
+        Dropping the intermediate chatter before each pass keeps the request
+        bounded (base material + this one pass) so no silent trimming is needed.
+        """
+        if len(self.messages) > 1:
+            self.messages = self.messages[:1]
+
     def _fit(self) -> None:
         """Keep the conversation inside the context budget (Ф3.11).
 

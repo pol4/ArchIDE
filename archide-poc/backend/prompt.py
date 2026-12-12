@@ -165,7 +165,8 @@ ASPECT_EXTRA_FIELDS = {
 
 
 def build_aspect_prompt(repo_name: str, aspect: str, node_types, edge_types, anchors,
-                        graph_json: str, max_repairs: int = 3, relevant_sources=None) -> str:
+                        graph_json: str, max_repairs: int = 3, relevant_sources=None,
+                        retrieval: bool = False) -> str:
     """Prompt for one sequential aspect pass (Ф3.5).
 
     `relevant_sources` (Ф3.6) carries only the files that matter for this aspect,
@@ -177,7 +178,13 @@ def build_aspect_prompt(repo_name: str, aspect: str, node_types, edge_types, anc
     body = ASPECT_PROMPT.format(aspect=aspect, types=type_list, edges=edge_list,
                                 anchors=anchor_list, graph_json=graph_json,
                                 extra=ASPECT_EXTRA_FIELDS.get(aspect, ""))
-    return f"{body}\n\n{EDGE_RULES}\n## Target repository\nName: {repo_name}\n" + _sources_block(relevant_sources)
+    head = f"{body}\n\n{EDGE_RULES}\n## Target repository\nName: {repo_name}\n"
+    if retrieval:
+        return (head + "## How to work\n"
+                "The sources are NOT inlined. Inspect them with the tools "
+                "(`repo_map`, `read`, `search`, `symbol_def`/`symbol_ref`, `deps`) and "
+                'reply with ONLY the graph JSON {"nodes": [...], "edges": [...]}.')
+    return head + _sources_block(relevant_sources)
 
 
 RECONCILE_PROMPT = """You are repairing an EXISTING architecture graph.

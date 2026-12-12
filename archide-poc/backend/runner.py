@@ -203,10 +203,12 @@ def _run_aspect_passes(agent, repo_path, code_files, graph, ctx_cfg, llm, runner
         # the graph (its own elements + the kinds it may anchor to)
         relevant = select_files(aspect, code_files, int(ctx_cfg.get("max_chars", 400000) or 400000))
         emit("status", f"aspect `{aspect}`: {len(relevant)} relevant source file(s) selected")
+        if session is not None and hasattr(session, "reset_keep_base"):
+            session.reset_keep_base()   # R11: bound the conversation per pass
         prompt = build_aspect_prompt(repo_path.name, aspect, spec["node_types"],
                                      spec.get("edge_types") or [], anchors,
                                      graph_summary(graph, aspect, ASPECTS), max_repairs,
-                                     relevant_sources=relevant)
+                                     relevant_sources=relevant, retrieval=bool(llm.get("retrieval")))
         try:
             candidate, _meta = _run_pass(
                 agent, f"aspect:{aspect}", repo_path.name, code_files,
@@ -450,6 +452,8 @@ def reconstruct(repo: str, agent_id: str, cfg: dict, run=None, options: dict | N
 
         # ---- Ф3.9: reconciliation — let the agent fill gaps, then report
         if ctx_cfg.get("reconcile_fix", True):
+            if session is not None and hasattr(session, "reset_keep_base"):
+                session.reset_keep_base()   # R11: bounded conversation
             graph = _run_reconcile_fix(session, graph, emit)
 
         # ---- R11/A3.3: coverage loop — collect the aspects still missing (opt-in)

@@ -2026,6 +2026,21 @@ def main() -> int:
     check("R11 edge endpoint rules are in the prompt",
           "Edge endpoint rules" in _pr and "`flows_to`" in _pr and "`reads`" in _pr, _pr[-300:])
 
+    # R11: the conversation is bounded between passes, and retrieval omits sources
+    _rs = agent_core.Session("x", [("a.py", "x")], {"mode": "live"})
+    _rs.messages = [{"role": "user", "content": "base"}, {"role": "assistant", "content": "a"},
+                    {"role": "user", "content": "b"}]
+    _rs.reset_keep_base()
+    check("R11 the session keeps only the base between passes",
+          len(_rs.messages) == 1 and _rs.messages[0]["content"] == "base", str(_rs.messages))
+
+    from backend.prompt import build_aspect_prompt as _bap
+    _ap = _bap("r", "data", ["DataEntity"], ["reads"], {}, "{}", 3, [("f.py", "SECRET")], retrieval=True)
+    check("R11 a retrieval aspect prompt does not inline sources",
+          "SECRET" not in _ap and "How to work" in _ap, _ap[-120:])
+    _ap2 = _bap("r", "data", ["DataEntity"], ["reads"], {}, "{}", 3, [("f.py", "SECRET")], retrieval=False)
+    check("R11 a normal aspect prompt still carries sources", "SECRET" in _ap2, _ap2[-120:])
+
     from backend import merge as merge_mod  # noqa: E402
 
     demo = {"nodes": [

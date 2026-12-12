@@ -70,6 +70,10 @@
   (`server.py` `_guard`), т.е. агент валидируется **единым формальным валидатором** — причина
   «formal validator unreachable (401) → weaker local validator» устранена. Покрытие:
   `tests/api/test_api.py` (`R11/A1 stateless /api/validate доступен агенту без сессии`).
+- **A-Convergence (prompt edge rules) — сделано:** в промпты (base/aspect/design) добавлены
+  **правила конечных точек рёбер** (`EDGE_RULES`: `reads/writes`, `exposes`, `flows_to`,
+  `emits`, `aggregates`, `allowed`, `governs`, …) — модель сразу выдаёт валидные связи,
+  меньше ошибок и репэйров. Покрытие: `R11 edge endpoint rules are in the prompt`.
 - **A7 (retrieval-first) — сделано (opt-in `context.agent_retrieval`):** базовое сообщение
   несёт **карту репо** (`build_repo_map`: файл → символы) и инструкцию пользоваться
   инструментами, вместо всего исходника; агент читает нужное по требованию. Покрытие:
