@@ -852,6 +852,55 @@ async function runNavLayers(browser) {
   await page.close();
 }
 
+async function runAspectRenderer(browser) {
+  // R16.2: with the default Mermaid renderer active, an aspect sub-tab must render
+  // in the visible SVG canvas and hide the C4 diagram — the renderer class must not
+  // leak into aspect views (it would hide #canvas and leave the stale C4 on screen).
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const g = { nodes: [
+    { id: 'sys://ar', type: 'System', name: 'ar', parent: null, evidence: [] },
+    { id: 'container://ar/c', type: 'Container', name: 'svc', parent: 'sys://ar', evidence: ['a'] },
+    { id: 'sm://ar/Flow', type: 'StateMachine', name: 'Flow', parent: 'container://ar/c', evidence: ['a'] },
+    { id: 'state://ar/Idle', type: 'State', name: 'Idle', parent: 'sm://ar/Flow', evidence: ['a'] },
+    { id: 'event://ar/status', type: 'Event', name: 'status', parent: 'sm://ar/Flow', evidence: ['a'] },
+  ], edges: [{ source: 'sm://ar/Flow', target: 'event://ar/status', type: 'emits' }] };
+  const saved = await fetch(`${BASE}/api/models/ar`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ graph: g }) });
+  check('R16.2 aspect-renderer fixture saved', saved.ok, `put=${saved.status}`);
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/`, { waitUntil: 'load' });   // default renderer = mermaid
+  await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
+  await openSidebar(page);
+  await loadModel(page, 'ar');
+  await sleep(600);
+  const probe = () => page.evaluate(() => ({
+    wrap: document.getElementById('canvas-wrap').className,
+    c4vis: getComputedStyle(document.getElementById('c4-mermaid')).display,
+    canvasVis: getComputedStyle(document.getElementById('canvas')).display,
+    states: document.querySelectorAll('#canvas .state-node').length,
+  }));
+  const c4 = await probe();
+  check('R16.2 the default renderer shows the Mermaid C4 diagram',
+    /mermaid-renderer/.test(c4.wrap) && c4.c4vis !== 'none', JSON.stringify(c4));
+
+  await openAspectCanvas(page, 'behavior', 'state');
+  const after = await probe();
+  check('R16.2 an aspect tab renders in the visible canvas, not the hidden C4 host',
+    !/mermaid-renderer/.test(after.wrap) && after.canvasVis !== 'none' && after.c4vis === 'none'
+      && after.states > 0, JSON.stringify(after));
+
+  await clickViewTab(page, 'c4');
+  await sleep(300);
+  const back = await probe();
+  check('R16.2 returning to C4 restores the Mermaid renderer',
+    /mermaid-renderer/.test(back.wrap) && back.c4vis !== 'none', JSON.stringify(back));
+  await page.close();
+}
+
 async function runSequenceView(browser) {
   // Ф2.10 - sequence diagram derived from call/flow edges + operations
   await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
@@ -3917,6 +3966,14 @@ async function runCanvasRenderer(browser) {
   await sleep(200);
   const upv = await page.evaluate(() => window.__c4.view());
   check('R15 "up" returns to the parent (container) view', upv.type === 'container', String(upv.type));
+  // R16.2: drilling a System must descend to its container view, not reopen its
+  // own context view (computeViews pushes both with the same scope).
+  await page.evaluate(() => window.__c4.drill('sys://r'));
+  await sleep(300);
+  const drsys = await page.evaluate(() => window.__c4.view());
+  check('R16.2 drilling a System opens its container view, not its context view',
+    drsys.type === 'container' && drsys.nodes.includes('container://r/a') && drsys.nodes.includes('container://r/b'),
+    JSON.stringify({ type: drsys.type, view: drsys.view }));
   await page.evaluate(() => window.__c4.setView(''));
   await sleep(200);
 
@@ -4051,6 +4108,7 @@ async function runLive(browser) {
     await runSliceView(browser);
     await runExportImport(browser);
     await runAspectViews(browser);
+    await runAspectRenderer(browser);
     await runSequenceView(browser);
     await runNotations(browser);
     await runWindowsNav(browser);

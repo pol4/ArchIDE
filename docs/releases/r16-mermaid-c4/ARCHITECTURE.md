@@ -29,7 +29,15 @@
   ребро не рисуется.
 - **Один C4-рендер** по умолчанию — Mermaid (SVG и canvas остаются как опции:
   переключатель `▦` и `?renderer=mermaid|canvas|svg`). SVG по-прежнему рисует нотации аспектов.
+- **Класс рендера — только для вида C4.** `render()` включает `mermaid-renderer`/`canvas-renderer`
+  лишь для C4, поэтому аспектная под-вкладка рисуется в **видимый** SVG-канвас, а не в скрытый
+  `.mermaid-renderer #canvas{display:none}` со «застывшим» C4 поверх.
 - a11y-зеркало (`#canvas-mirror`) перечисляет узлы/зоны/связи.
+- **Дрилл System → контейнеры, а не контекст.** `drillInto` пропускает `systemContext`, чтобы
+  двойной клик по System открывал его container-вид (иначе находился контекстный вид с тем же scope).
+- **Безопасное удаление проекта.** Проверка «модель ещё кем-то используется» сравнивает имена
+  через `_safe_name`, поэтому удаление проекта не сносит модель, на которую ссылается другой
+  проект под именем, нормализующимся в тот же файл.
 
 ## 3a. Формат и масштаб
 
@@ -54,7 +62,14 @@
   `R16.1 the diagram fits the window width (no sideways scroll)`, `R16.1 Ctrl+wheel zooms the diagram`,
   `R16.2 a component chain falls back to a portrait layout`, `R16.2 the fallback still fits the window width`,
   `R16.2 no raw-key ghost labels after the fallback`.
-- Сквозной e2e: `bash tests/run_e2e.sh` → **PASS** (API 306/306, браузер 304/304).
+- Браузер (`runAspectRenderer`): `R16.2 the default renderer shows the Mermaid C4 diagram`,
+  `R16.2 an aspect tab renders in the visible canvas, not the hidden C4 host`,
+  `R16.2 returning to C4 restores the Mermaid renderer`. Аспектная под-вкладка рендерится в
+  **видимый** SVG-канвас (класс `mermaid-renderer` теперь только для вида C4).
+- Браузер (`runCanvasLayout`): `R16.2 drilling a System opens its container view, not its context view`.
+- API: `PRJ a model shared under a normalized name survives another project's delete`
+  (guard удаления сравнивает имена через `_safe_name`).
+- Сквозной e2e: `bash tests/run_e2e.sh` → **PASS** (API 307/307, браузер 306/306).
 
 ## 5. Дальше
 

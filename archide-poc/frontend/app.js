@@ -4617,6 +4617,15 @@ function drawPane(svg, wrap, emptyEl, aspectsSet, view) {
 
 function render() {
   updateStatusBar();
+  // R16.2: the renderer classes apply only to the C4 view. An aspect sub-tab draws
+  // into the SVG canvas, which `.mermaid-renderer #canvas{display:none}` would hide —
+  // leaving the stale C4 diagram on screen. Keep the class in sync with the view.
+  const isC4 = state.view === "c4" || !state.view;
+  const crWrap = $("canvas-wrap");
+  if (crWrap) {
+    crWrap.classList.toggle("canvas-renderer", isC4 && state.renderer === "canvas");
+    crWrap.classList.toggle("mermaid-renderer", isC4 && state.renderer === "mermaid");
+  }
   renderSplit();
   renderSeqFilters(state.view);
   // R15: keep the view selector in sync with the model (rebuild when it changes)
@@ -5087,7 +5096,10 @@ function defaultView(graph) {
 function drillInto(id) {
   if (!id) return;
   const graph = state.graph || state.fullGraph || { nodes: [] };
-  const v = computeViews(graph).find((x) => x.scope === id);
+  const vs = computeViews(graph);
+  // R16.2: a System owns both a context and a container view (same scope). Drilling
+  // must descend to the container view, so never resolve a System to its own context.
+  const v = vs.find((x) => x.scope === id && x.type !== "systemContext") || vs.find((x) => x.scope === id);
   if (v) { state.selected = id; setC4View(v.key); setStatus(`view: ${v.title}`, "ok"); return; }
   state.c4Focus = id;
   state.c4Level = 0;
@@ -5245,11 +5257,7 @@ window.__c4 = {
 
 function applyRenderer() {
   buildPalette();
-  const wrap = $("canvas-wrap");
-  if (wrap) {
-    wrap.classList.toggle("canvas-renderer", state.renderer === "canvas");
-    wrap.classList.toggle("mermaid-renderer", state.renderer === "mermaid");
-  }
+  // the renderer classes are (re)applied per view inside render()
   const btn = $("renderer-toggle");
   if (btn) {
     btn.classList.toggle("active", state.renderer === "canvas");

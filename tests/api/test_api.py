@@ -650,6 +650,22 @@ def main() -> int:
     st_404, _ = req("DELETE", "/api/projects/nope-nope")
     check("PRJ deleting an unknown project is 404", st_404 == 404, str(st_404))
 
+    # R16.2/PRJ - the shared-model guard compares normalized names, so deleting a
+    # project whose model string resolves to the same file as another project's
+    # model must not unlink that model from under the other project.
+    req("PUT", "/api/models/shared-model", {"graph": {"nodes": [
+        {"id": "sys://sm", "type": "System", "parent": None, "evidence": ["a"]}], "edges": []}})
+    st_sa, pa = req("POST", "/api/projects", {"name": "praw", "model": "shared model"})
+    st_sb, pb = req("POST", "/api/projects", {"name": "pnorm", "model": "shared-model"})
+    pa_id = (pa.get("project") or {}).get("id")
+    pb_id = (pb.get("project") or {}).get("id")
+    req("DELETE", f"/api/projects/{pa_id}")
+    st_keep, _ = req("GET", "/api/models/shared-model")
+    check("PRJ a model shared under a normalized name survives another project's delete",
+          st_sa == 200 and st_sb == 200 and st_keep == 200, f"keep={st_keep} pa={pa_id}")
+    # clean up so a re-run on the same server starts from the same state
+    req("DELETE", f"/api/projects/{pb_id}")
+
     # R11/repair - a formally invalid graph is sanitised (bad edges dropped)
     from backend.graph_schema import sanitize_graph as _san
     badg = {"nodes": [

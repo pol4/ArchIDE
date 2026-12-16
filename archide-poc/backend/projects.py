@@ -117,7 +117,11 @@ def delete_project(project_id: str, remove_data: bool = True) -> bool:
     if project and remove_data:
         model = project.get("model")
         if model:
-            shared = any(p.get("model") == model for p in _records())
+            # compare through the same key the model is stored under, so two projects
+            # whose names normalize to one file are both treated as owners (R16.2).
+            key = model_store._safe_name(model)
+            shared = any(p.get("model") and model_store._safe_name(p.get("model")) == key
+                         for p in _records())
             if not shared:
                 model_store.delete_model(config_mod.MODELS_DIR, model)
                 layouts_mod.clear(model)
