@@ -6,19 +6,20 @@
 (function () {
   "use strict";
 
+  // sizes/icons only — the kind colour comes from the shared window.C4_PALETTE
   const KIND_STYLE = {
-    system:      { w: 190, h: 66, color: "#8b5cf6", icon: "\u25A3" },
-    external:    { w: 190, h: 66, color: "#f59e0b", icon: "\u29C9", dashed: true },
-    container:   { w: 176, h: 62, color: "#3b82f6", icon: "\u25A4" },
-    component:   { w: 160, h: 58, color: "#10b981", icon: "\u25C8" },
-    database:    { w: 108, h: 66, color: "#06b6d4", icon: "\u26C1" },
-    person:      { w: 84,  h: 76, color: "#ec4899", icon: "\u2687" },
-    interface:   { w: 150, h: 54, color: "#a855f7", icon: "\u2999" },
-    deployment:  { w: 168, h: 58, color: "#0ea5e9", icon: "\u25A5" },
-    process:     { w: 150, h: 54, color: "#22c55e", icon: "\u2699" },
-    behavior:    { w: 150, h: 54, color: "#eab308", icon: "\u25C9" },
-    quality:     { w: 150, h: 54, color: "#a3a3a3", icon: "\u25C6" },
-    access:      { w: 150, h: 54, color: "#ef4444", icon: "\u26BF" },
+    system:      { w: 190, h: 66, icon: "\u25A3" },
+    external:    { w: 190, h: 66, icon: "\u29C9", dashed: true },
+    container:   { w: 176, h: 62, icon: "\u25A4" },
+    component:   { w: 160, h: 58, icon: "\u25C8" },
+    database:    { w: 108, h: 66, icon: "\u26C1" },
+    person:      { w: 84,  h: 76, icon: "\u2687" },
+    interface:   { w: 150, h: 54, icon: "\u2999" },
+    deployment:  { w: 168, h: 58, icon: "\u25A5" },
+    process:     { w: 150, h: 54, icon: "\u2699" },
+    behavior:    { w: 150, h: 54, icon: "\u25C9" },
+    quality:     { w: 150, h: 54, icon: "\u25C6" },
+    access:      { w: 150, h: 54, icon: "\u26BF" },
   };
   const STATUS = { live: "#22c55e", future: "#eab308", deprecated: "#f97316", removed: "#9ca3af" };
   // G2: geometry of the nested C4 cluster layout (boundary boxes + gaps)
@@ -29,9 +30,10 @@
   }
   // R16.2: take the kind colour from the shared palette (frontend/app.js) so the
   // canvas and the SVG keep the same hue; KIND_STYLE keeps only size/icon.
+  const FALLBACK_COLOR = "#85BBF0";
   function colorOf(kind) {
     const p = window.C4_PALETTE && window.C4_PALETTE[kind];
-    return (p && p.fill) || (KIND_STYLE[kind] || KIND_STYLE.system).color;
+    return (p && p.fill) || FALLBACK_COLOR;
   }
 
   const C4 = {
