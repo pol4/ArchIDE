@@ -104,7 +104,14 @@ def seed_structure(files, prefix: str = "app", max_modules: int = 300) -> dict:
     if not roots:
         roots = [""]
 
+    # root_of is O(roots); cache it per path and bucket the sources once so the
+    # container loop is not O(sources·roots²) on a monorepo with many manifests.
+    root_cache: dict[str, str] = {}
+
     def root_of(path: str) -> str:
+        cached = root_cache.get(path)
+        if cached is not None:
+            return cached
         parent = str(Path(path).parent)
         best = ""
         for root in roots:
@@ -116,11 +123,16 @@ def seed_structure(files, prefix: str = "app", max_modules: int = 300) -> dict:
                 continue
             if len(candidate) > len(best):
                 best = candidate
+        root_cache[path] = best
         return best
+
+    by_root: dict[str, list] = {}
+    for p, c in sources:
+        by_root.setdefault(root_of(p), []).append((p, c))
 
     containers: list[tuple[str, str]] = []
     for root in roots:
-        under = [(p, c) for p, c in sources if root_of(p) == root]
+        under = by_root.get(root, [])
         evidence = [p for p, _ in manifests if str(Path(p).parent) == (root or ".")]
         name = Path(root).name if root not in ("", ".") else prefix
         cid = f"container://{_slug(prefix)}/{_slug(name)}"

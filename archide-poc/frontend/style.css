@@ -387,7 +387,7 @@ aside.sidebar { position: relative; }
 .mermaid-src { text-align: left; font: 12px ui-monospace, SFMono-Regular, monospace; white-space: pre-wrap; color: var(--text); }
 .canvas-renderer #canvas { display: none; }
 .canvas-renderer #canvas2d { display: block; }
-.canvas-renderer #empty, .canvas-renderer #windows { display: none !important; }
+.canvas-renderer #empty { display: none !important; }
 #renderer-toggle.active { color: var(--text); background: var(--panel-2); border-color: var(--accent); }
 /* R12 V2b: canvas add-palette (click a type, then click the canvas to place) */
 .c4-palette { display: none; position: absolute; left: 8px; top: 8px; z-index: 6; flex-direction: column; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; max-height: calc(100% - 16px); overflow: auto; }
@@ -707,10 +707,10 @@ input.mini.search { width: 130px; }
 #arch-out { min-height: 90px; max-height: 260px; }
 #arch-panel .row { flex-wrap: wrap; }
 #arch-panel .row button { flex: 1 1 30%; min-width: 92px; }
-.notation-svg .node-name, #canvas .node-name, #canvas-b .node-name { font-size: 12px; font-weight: 600; }
-.notation-svg .node-type, #canvas .node-type, #canvas-b .node-type { fill: var(--muted); font-size: 10px; }
-.notation-svg .node-detail, #canvas .node-detail, #canvas-b .node-detail { fill: var(--muted); font-size: 10px; }
-.notation-svg .edge-label, #canvas .edge-label, #canvas-b .edge-label { fill: var(--muted); font-size: 9px; }
+.awin-svg .node-name, #canvas .node-name, #canvas-b .node-name { font-size: 12px; font-weight: 600; }
+.awin-svg .node-type, #canvas .node-type, #canvas-b .node-type { fill: var(--muted); font-size: 10px; }
+.awin-svg .node-detail, #canvas .node-detail, #canvas-b .node-detail { fill: var(--muted); font-size: 10px; }
+.awin-svg .edge-label, #canvas .edge-label, #canvas-b .edge-label { fill: var(--muted); font-size: 9px; }
 /* UX-3: sequence participant filters sit above the canvas notation */
 .seq-filters {
   position: absolute; top: 8px; left: 8px; z-index: 6;

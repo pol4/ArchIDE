@@ -71,11 +71,6 @@ def ancestor_ids(nodes, node_id) -> list:
     return out
 
 
-def scopes_at_level(nodes, level: int) -> list:
-    """Nodes whose level equals ``level`` (a candidate scope root per component)."""
-    return [n for n in nodes if level_of(n) == int(level)]
-
-
 def _owner_at(node, level: int, index: dict):
     """The representative of ``node`` at ``level``: itself if shallower/equal,
     otherwise its nearest ancestor at ``level`` (the classic C4 roll-up)."""

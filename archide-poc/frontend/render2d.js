@@ -27,6 +27,12 @@
   function kindOf(type) {
     return (window.C4_KIND && window.C4_KIND[type]) || "component";
   }
+  // R16.2: take the kind colour from the shared palette (frontend/app.js) so the
+  // canvas and the SVG keep the same hue; KIND_STYLE keeps only size/icon.
+  function colorOf(kind) {
+    const p = window.C4_PALETTE && window.C4_PALETTE[kind];
+    return (p && p.fill) || (KIND_STYLE[kind] || KIND_STYLE.system).color;
+  }
 
   const C4 = {
     canvas: null, ctx: null, mirror: null,
@@ -378,7 +384,6 @@
     },
 
     setZoom(z) { this.zoom = Math.max(0.05, Math.min(6, z)); this.draw(); },
-    zoomBy(f) { this.setZoom(this.zoom * f); },
 
     toScreen(x, y) { return { x: x * this.zoom + this.panX, y: y * this.zoom + this.panY }; },
     toWorld(sx, sy) { return { x: (sx - this.panX) / this.zoom, y: (sy - this.panY) / this.zoom }; },
@@ -460,7 +465,8 @@
         drawn += 1;
         const isZone = String(b.id).startsWith("zone:");
         const node = isZone ? {} : (this._all.get(b.id) || {});
-        const style = isZone ? { color: "#7b8aa3", icon: "\u25a6" } : KIND_STYLE[kindOf(node.type)];
+        const style = isZone ? { color: "#7b8aa3", icon: "\u25a6" }
+          : { color: colorOf(kindOf(node.type)), icon: KIND_STYLE[kindOf(node.type)].icon };
         ctx.beginPath();
         this._roundRect(ctx, b.x, b.y, b.w, b.h, 10);
         ctx.fillStyle = style.color + (isZone ? "0d" : "12");
@@ -513,23 +519,24 @@
     _drawNode(n, lod) {
       const ctx = this.ctx;
       const style = KIND_STYLE[kindOf(n.type)];
+      const color = colorOf(kindOf(n.type));
       const x = n._x, y = n._y, w = n._w, h = n._h;
       if (lod === "dot") {
-        ctx.fillStyle = style.color;
+        ctx.fillStyle = color;
         ctx.fillRect(x + w / 2 - 6, y + h / 2 - 6, 12, 12);
         return;
       }
       ctx.beginPath();
       const r = style.icon === KIND_STYLE.person.icon ? Math.min(w, h) / 2 : 8;
       this._roundRect(ctx, x, y, w, h, r);
-      ctx.fillStyle = style.color + "22";
+      ctx.fillStyle = color + "22";
       ctx.fill();
       ctx.lineWidth = this.selected === n.id ? 2.5 : 1.4;
-      ctx.strokeStyle = this.selected === n.id ? "#ffffff" : style.color;
+      ctx.strokeStyle = this.selected === n.id ? "#ffffff" : color;
       if (style.dashed) ctx.setLineDash([6, 4]);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = style.color;
+      ctx.fillStyle = color;
       ctx.fillRect(x, y, 5, h);
       ctx.fillStyle = "rgba(255,255,255,0.92)";
       ctx.font = "13px system-ui, sans-serif";
@@ -637,6 +644,8 @@
                scope: this.scope || null, level: this.level || 0,
                boundaries: (this._boxes || []).length };
     },
+    // R16.2: the resolved colour the canvas paints a *type* with (shared palette)
+    typeColor(type) { return colorOf(kindOf(type)); },
   };
 
   window.C4Canvas = C4;

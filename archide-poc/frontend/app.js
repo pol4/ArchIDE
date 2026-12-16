@@ -47,6 +47,19 @@ const C4_PALETTE = {
   generic:    { fill: "#999999", text: "#FFFFFF" },
 };
 const C4_EDGE_COLOR = "#909aa6";   // серый C4, достаточно контрастный на тёмном фоне
+window.C4_PALETTE = C4_PALETTE;     // R16.2: single source of kind→color for SVG + canvas
+// kind→color is one table (C4_PALETTE). The canvas and the Mermaid `classDef`s read
+// it instead of re-typing their own copy, so the same element keeps the same hue in
+// every renderer. `_tint`/`_shade` derive the light Mermaid fills from that base.
+function _mixHex(hex, rgb, t) {
+  const h = String(hex).replace("#", "");
+  const n = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
+  const ch = (i) => parseInt(n.slice(i, i + 2), 16);
+  return "#" + [ch(0), ch(2), ch(4)]
+    .map((v, i) => Math.round(v + (rgb[i] - v) * t).toString(16).padStart(2, "0")).join("");
+}
+const _tint = (hex, t) => _mixHex(hex, [255, 255, 255], t);
+const _shade = (hex, t) => _mixHex(hex, [0, 0, 0], t);
 
 const C4_KIND_LABEL = {
   person: "Person", system: "Software System", external: "External System",
@@ -185,7 +198,10 @@ function computeViews(graph) {
     }));
     return [...out];
   };
-  const kids = (pid, types) => nodes.filter((n) => n.parent === pid && types.has(n.type));
+  // index children once so a view never re-scans the whole node list per scope
+  const byParent = new Map();
+  nodes.forEach((n) => { const p = n.parent; if (!byParent.has(p)) byParent.set(p, []); byParent.get(p).push(n); });
+  const kids = (pid, types) => (byParent.get(pid) || []).filter((n) => types.has(n.type));
   // R15: zones = the C4 `group` of the visible elements (a zone box each)
   const zonesOf = (elements) => {
     const buckets = new Map();
@@ -242,12 +258,13 @@ function toMermaidC4(graph, view, direction) {
   const scope = view.boundary && byId.get(view.boundary);
   const elements = (view.elements || []).filter((id) => byId.has(id));
   const inside = elements.filter((id) => !isPerson(byId.get(id)) && (!scope || byId.get(id).parent === view.boundary));
+  const insideSet = new Set(inside);
   const lines = ["flowchart " + (direction === "TB" ? "TB" : "LR")];
   const zoned = new Set();
   if (scope) {
     lines.push(`  subgraph ${key(scope.id)}["${q(scope.name || scope.id)}"]`);
     (view.zones || []).forEach((z, i) => {
-      const members = (z.members || []).filter((m) => inside.includes(m));
+      const members = (z.members || []).filter((m) => insideSet.has(m));
       if (members.length < 1) return;
       lines.push(`    subgraph z${i}["${q(z.label)}"]`);
       members.forEach((m) => { lines.push("  " + decl(byId.get(m))); zoned.add(m); });
@@ -258,7 +275,7 @@ function toMermaidC4(graph, view, direction) {
   } else {
     inside.forEach((id) => lines.push(decl(byId.get(id))));
   }
-  elements.filter((id) => !inside.includes(id)).forEach((id) => lines.push(decl(byId.get(id))));
+  elements.filter((id) => !insideSet.has(id)).forEach((id) => lines.push(decl(byId.get(id))));
   // R16: only draw an edge when BOTH endpoints are declared in this view. An edge
   // to an element outside the view would otherwise make Mermaid auto-create a node
   // labelled with its raw key (e.g. `ncomponent___scan_ops_service`), which is what
@@ -272,12 +289,14 @@ function toMermaidC4(graph, view, direction) {
   const classes = {};
   elements.forEach((id) => { const n = byId.get(id); const c = MERMAID_TYPE_CLASS[n.type]; if (c) (classes[c] = classes[c] || []).push(key(id)); });
   Object.entries(classes).forEach(([c, ids]) => lines.push(`  class ${ids.join(",")} ${c};`));
-  lines.push("  classDef person fill:#fde8f2,stroke:#db2777,color:#831843;");
-  lines.push("  classDef softwareSystem fill:#e8eefc,stroke:#4f46e5,color:#312e81;");
-  lines.push("  classDef external fill:#f1f5f9,stroke:#64748b,color:#334155,stroke-dasharray:5 3;");
-  lines.push("  classDef container fill:#dbeafe,stroke:#2563eb,color:#1e3a8a;");
-  lines.push("  classDef store fill:#fef9c3,stroke:#ca8a04,color:#713f12;");
-  lines.push("  classDef component fill:#dcfce7,stroke:#16a34a,color:#14532d;");
+  // light `classDef` fills derived from the shared C4_PALETTE hue (R16.2)
+  const mermKind = { person: "person", softwareSystem: "system", external: "external",
+                     container: "container", store: "database", component: "component" };
+  Object.entries(mermKind).forEach(([cls, kind]) => {
+    const base = (C4_PALETTE[kind] || C4_PALETTE.generic).fill;
+    const dash = cls === "external" ? ",stroke-dasharray:5 3" : "";
+    lines.push(`  classDef ${cls} fill:${_tint(base, 0.86)},stroke:${base},color:${_shade(base, 0.55)}${dash};`);
+  });
   return lines.join("\n");
 }
 
@@ -4892,6 +4911,7 @@ function renderSeqFilters(aspect) {
 // R16: render the active C4 view as a Mermaid diagram (the docs' notation). Falls
 // back to the Mermaid source when the (vendored) Mermaid library is unavailable.
 let _mermaidSeq = 0;
+let _mermaidCache = new Map();   // source → SVG, so a repeated view is not re-parsed/re-laid-out
 function renderC4Mermaid() {
   const host = $("c4-mermaid");
   if (!host) return;
@@ -4967,8 +4987,14 @@ function svgViewAspect(svg) {
   return p.length >= 4 && p[3] ? p[2] / p[3] : 0;
 }
 function renderMermaidSvg(text) {
+  const hit = _mermaidCache.get(text);
+  if (hit) return Promise.resolve(hit);
   _mermaidSeq += 1;
-  return window.mermaid.render("c4mermaid" + _mermaidSeq, text).then(({ svg }) => svg);
+  return window.mermaid.render("c4mermaid" + _mermaidSeq, text).then(({ svg }) => {
+    _mermaidCache.set(text, svg);
+    if (_mermaidCache.size > 16) _mermaidCache.delete(_mermaidCache.keys().next().value);
+    return svg;
+  });
 }
 
 // R16: the Mermaid C4 fits the window width and scrolls vertically; the zoom

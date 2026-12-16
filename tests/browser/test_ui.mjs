@@ -3755,6 +3755,48 @@ async function runMermaidC4Layout(browser) {
   await page.close();
 }
 
+async function runPaletteSource(browser) {
+  // R16.2: one kind→colour source (window.C4_PALETTE) is shared by the SVG, the
+  // canvas and the Mermaid classDefs, so the same element keeps one hue.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const g = { nodes: [
+    { id: 'sys://p', type: 'System', name: 'P', parent: null, evidence: ['a'] },
+    { id: 'container://p/c', type: 'Container', name: 'C', parent: 'sys://p', evidence: ['a'] },
+    { id: 'external://p/ext', type: 'ExternalSystem', name: 'Ext', parent: null, evidence: ['a'] },
+  ], edges: [{ source: 'external://p/ext', target: 'container://p/c', type: 'calls' }] };
+  const saved = await fetch(`${BASE}/api/models/pal`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ graph: g }) });
+  check('R16.2 palette-source fixture saved', saved.ok, `put=${saved.status}`);
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
+  await openSidebar(page);
+  await loadModel(page, 'pal');
+  await sleep(600);
+
+  const pal = await page.evaluate(() => {
+    const P = window.C4_PALETTE || {};
+    const src = document.getElementById('c4-mermaid').dataset.mermaid || '';
+    const sysFill = P.system && P.system.fill;
+    return {
+      exposed: sysFill, container: P.container && P.container.fill,
+      mermaidUsesSystem: !!sysFill && src.includes('stroke:' + sysFill),
+      canvasSystem: window.C4Canvas && window.C4Canvas.typeColor('System'),
+      canvasContainer: window.C4Canvas && window.C4Canvas.typeColor('Container'),
+    };
+  });
+  check('R16.2 the kind→colour palette is a single shared source',
+    pal.exposed === '#1168BD' && pal.container === '#438DD5', JSON.stringify(pal));
+  check('R16.2 the Mermaid classDefs derive from the shared palette', pal.mermaidUsesSystem, JSON.stringify(pal));
+  check('R16.2 the canvas paints with the shared palette',
+    pal.canvasSystem === '#1168BD' && pal.canvasContainer === '#438DD5', JSON.stringify(pal));
+  await page.close();
+}
+
 async function runCanvasRenderer(browser) {
   // R12: the C4 canvas renderer (render2d.js) draws object cards + an a11y mirror,
   // and (V2) supports drag, delete-from-view, the add-palette and object details.
@@ -4145,6 +4187,7 @@ async function runLive(browser) {
     await runSetupContext(browser);
     await runMermaidC4(browser);
     await runMermaidC4Layout(browser);
+    await runPaletteSource(browser);
     await runCanvasRenderer(browser);
     await runLive(browser);
   } finally {

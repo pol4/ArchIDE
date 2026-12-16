@@ -51,6 +51,13 @@
   требуют противоположных), поэтому рисуем LR, измеряем `viewBox` и, если LR не даёт
   вертикального скролла, перерисовываем TB — остаётся более «портретная» раскладка (`R16.2`).
 - **Масштаб работает**: контролы `− / % / + / fit` и `Ctrl/⌘+колесо`; `fit` возвращает ширину окна.
+- **Один источник цвета на все рендеры.** `window.C4_PALETTE` — единственная таблица
+  «kind → цвет»; SVG берёт её напрямую, канвас — через `colorOf`/`typeColor`, а Mermaid
+  `classDef`-заливки выводятся из неё (`_tint`/`_shade`). Один и тот же элемент больше
+  не меняет цвет при переключении рендера.
+- **Производительность.** `computeViews` индексирует детей один раз (не O(n·m)), в
+  `toMermaidC4` — `Set` вместо `includes`; `seed.py` группирует источники по корню одним
+  проходом; повторный рендер Mermaid кэшируется (`_mermaidCache`).
 
 ## 4. Покрытие тестами
 
@@ -69,7 +76,10 @@
 - Браузер (`runCanvasLayout`): `R16.2 drilling a System opens its container view, not its context view`.
 - API: `PRJ a model shared under a normalized name survives another project's delete`
   (guard удаления сравнивает имена через `_safe_name`).
-- Сквозной e2e: `bash tests/run_e2e.sh` → **PASS** (API 307/307, браузер 306/306).
+- Браузер (`runPaletteSource`): `R16.2 the kind→colour palette is a single shared source`,
+  `R16.2 the Mermaid classDefs derive from the shared palette`,
+  `R16.2 the canvas paints with the shared palette`.
+- Сквозной e2e: `bash tests/run_e2e.sh` → **PASS** (API 307/307, браузер 310/310).
 
 ## 5. Дальше
 
