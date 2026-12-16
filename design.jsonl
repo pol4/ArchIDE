@@ -1,1 +1,0 @@
-{"prompt": "You are DESIGNING the architecture of a new system from its requirements.\n\nThere is no source code yet: the material below is the specification (ТЗ,\nrequirements, notes). Derive the architecture the system SHOULD have and return\nit as a single JSON object {\"nodes\": [...], \"edges\": [...]}.\n\nRules (sa"}

@@ -11,3 +11,7 @@ tests/browser/package-lock.json
 /ArchIDE.json
 /TripApproval.json
 /*.archide.json
+
+# LLM-gateway test artifacts (written when STUB_STATE is unset)
+*.jsonl
+ctx-size.txt
