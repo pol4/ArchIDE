@@ -55,6 +55,7 @@
   «kind → цвет»; SVG берёт её напрямую, канвас — через `colorOf`/`typeColor`, а Mermaid
   `classDef`-заливки выводятся из неё (`_tint`/`_shade`). Один и тот же элемент больше
   не меняет цвет при переключении рендера.
+- **Экспорт `.mmd` / «copy mermaid» (R16.3).** Кнопка `⧉ mermaid` копирует исходник активного C4-вида в буфер и скачивает `<view>.mmd` (fallback на C4-исходник, если диаграмма ещё не отрендерена).
 - **Диаграмма следует теме (R16.3).** В тёмной теме Mermaid рендерится с тёмным фоном и
   тёмными заливками/светлым текстом (`theme:"dark"` + `_shade`/`_tint`), в светлой —
   светлыми (`neutral`). Кэш SVG ключуется темой; переключение темы перерисовывает диаграмму.
@@ -84,7 +85,9 @@
   `R16.2 the canvas paints with the shared palette`.
 - Браузер (`runMermaidTheme`): `R16.3 the Mermaid container fill is dark in dark mode`,
   `R16.3 the Mermaid container fill is light in light mode`.
-- Сквозной e2e: `bash tests/run_e2e.sh` → **PASS** (API 307/307, браузер 312/312).
+- Браузер (`runMermaidExport`): `R16.3 the active C4 view has a Mermaid source`,
+  `R16.3 "copy mermaid" exports a .mmd file`, `R16.3 the export status is reported`.
+- Сквозной e2e: `bash tests/run_e2e.sh` → **PASS** (API 307/307, браузер 315/315).
 
 ## 5. Дальше
 

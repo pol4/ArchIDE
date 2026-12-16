@@ -2357,6 +2357,7 @@ function wireControls() {
   $("node-rename-apply").addEventListener("click", renameSelectedNode);
   wireSplit();
   wireRendererToggle();
+  wireCopyMermaid();
   wireC4Level();
   wireC4Zoom();
   $("export").addEventListener("click", exportGraph);
@@ -5304,6 +5305,32 @@ function applyRenderer() {
     btn.textContent = "▦ " + ({ mermaid: "canvas", canvas: "SVG", svg: "Mermaid" }[state.renderer] || "canvas");
   }
   render();
+}
+
+// R16.3: copy the active C4 Mermaid source and export it as a .mmd file
+function wireCopyMermaid() {
+  const btn = $("copy-mermaid");
+  if (!btn) return;
+  btn.addEventListener("click", () => {
+    const host = $("c4-mermaid");
+    let text = (host && host.dataset.mermaid) || "";
+    if (!text) {
+      const graph = state.graph || state.fullGraph || { nodes: [], edges: [] };
+      const av = activeView(graph) || defaultView(graph);
+      if (av) text = toMermaidC4(graph, av, "LR");
+    }
+    if (!text) { setStatus("mermaid: nothing to copy — load a C4 model", "error"); return; }
+    const view = String(state.c4View || "c4").replace(/[^A-Za-z0-9._-]+/g, "-").slice(0, 60);
+    const name = `archide-${view}.mmd`;
+    download(text, name, "text/plain;charset=utf-8");
+    if (window.navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => setStatus(`mermaid: copied ${text.length} chars · saved ${name}`, "ok"),
+        () => setStatus(`mermaid: saved ${name}`, "ok"));
+    } else {
+      setStatus(`mermaid: saved ${name}`, "ok");
+    }
+  });
 }
 
 function wireRendererToggle() {

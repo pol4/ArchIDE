@@ -3706,6 +3706,49 @@ async function runMermaidTheme(browser) {
   await page.close();
 }
 
+async function runMermaidExport(browser) {
+  // R16.3: export the active C4 Mermaid source as a .mmd file (copy mermaid)
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const g = { nodes: [
+    { id: 'sys://mx', type: 'System', name: 'mx', parent: null, evidence: ['a'] },
+    { id: 'container://mx/c', type: 'Container', name: 'svc', parent: 'sys://mx', group: 'Group A', evidence: ['a'] },
+  ], edges: [] };
+  await fetch(`${BASE}/api/models/mexport`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: g }) });
+  fs.rmSync(DOWNLOAD_DIR, { recursive: true, force: true });
+  fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  const client = await page.createCDPSession();
+  await client.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: DOWNLOAD_DIR });
+  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'mexport');
+  await sleep(400);
+  await page.evaluate(() => window.__c4.setView('container:sys://mx'));
+  await sleep(1200);
+
+  const src = await page.evaluate(() => document.getElementById('c4-mermaid').dataset.mermaid || '');
+  check('R16.3 the active C4 view has a Mermaid source', src.startsWith('flowchart'), src.slice(0, 20));
+
+  await page.evaluate(() => document.getElementById('copy-mermaid').click());
+  await sleep(600);
+  const status = await page.$eval('#status', (el) => el.textContent).catch(() => '');
+  let mmd = '';
+  for (let i = 0; i < 25 && !mmd; i++) {
+    const f = fs.readdirSync(DOWNLOAD_DIR).find((n) => n.endsWith('.mmd'));
+    if (f) mmd = fs.readFileSync(path.join(DOWNLOAD_DIR, f), 'utf8');
+    else await sleep(100);
+  }
+  check('R16.3 "copy mermaid" exports a .mmd file', /^flowchart/.test(mmd) && /subgraph/.test(mmd),
+    `mmd=${JSON.stringify(mmd.slice(0, 30))} status=${JSON.stringify(status)}`);
+  check('R16.3 the export status is reported', /mermaid/.test(status), status);
+  await page.close();
+}
+
 async function runMermaidC4Layout(browser) {
   // R16.1: a wide model must render as a diagram that fits the window width and
   // scrolls vertically at 100% (LR, not one mega-wide TB row), and an edge to an
@@ -4229,6 +4272,7 @@ async function runLive(browser) {
     await runSetupContext(browser);
     await runMermaidC4(browser);
     await runMermaidTheme(browser);
+    await runMermaidExport(browser);
     await runMermaidC4Layout(browser);
     await runPaletteSource(browser);
     await runCanvasRenderer(browser);
