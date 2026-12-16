@@ -55,6 +55,9 @@
   «kind → цвет»; SVG берёт её напрямую, канвас — через `colorOf`/`typeColor`, а Mermaid
   `classDef`-заливки выводятся из неё (`_tint`/`_shade`). Один и тот же элемент больше
   не меняет цвет при переключении рендера.
+- **Диаграмма следует теме (R16.3).** В тёмной теме Mermaid рендерится с тёмным фоном и
+  тёмными заливками/светлым текстом (`theme:"dark"` + `_shade`/`_tint`), в светлой —
+  светлыми (`neutral`). Кэш SVG ключуется темой; переключение темы перерисовывает диаграмму.
 - **Производительность.** `computeViews` индексирует детей один раз (не O(n·m)), в
   `toMermaidC4` — `Set` вместо `includes`; `seed.py` группирует источники по корню одним
   проходом; повторный рендер Mermaid кэшируется (`_mermaidCache`).
@@ -79,7 +82,9 @@
 - Браузер (`runPaletteSource`): `R16.2 the kind→colour palette is a single shared source`,
   `R16.2 the Mermaid classDefs derive from the shared palette`,
   `R16.2 the canvas paints with the shared palette`.
-- Сквозной e2e: `bash tests/run_e2e.sh` → **PASS** (API 307/307, браузер 310/310).
+- Браузер (`runMermaidTheme`): `R16.3 the Mermaid container fill is dark in dark mode`,
+  `R16.3 the Mermaid container fill is light in light mode`.
+- Сквозной e2e: `bash tests/run_e2e.sh` → **PASS** (API 307/307, браузер 312/312).
 
 ## 5. Дальше
 

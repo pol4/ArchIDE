@@ -289,13 +289,18 @@ function toMermaidC4(graph, view, direction) {
   const classes = {};
   elements.forEach((id) => { const n = byId.get(id); const c = MERMAID_TYPE_CLASS[n.type]; if (c) (classes[c] = classes[c] || []).push(key(id)); });
   Object.entries(classes).forEach(([c, ids]) => lines.push(`  class ${ids.join(",")} ${c};`));
-  // light `classDef` fills derived from the shared C4_PALETTE hue (R16.2)
+  // `classDef` fills derived from the shared C4_PALETTE hue; dark fills + light text in
+  // dark mode so the diagram reads on the dark background (R16.3)
+  const dark = document.documentElement.dataset.theme !== "light";
   const mermKind = { person: "person", softwareSystem: "system", external: "external",
                      container: "container", store: "database", component: "component" };
   Object.entries(mermKind).forEach(([cls, kind]) => {
     const base = (C4_PALETTE[kind] || C4_PALETTE.generic).fill;
     const dash = cls === "external" ? ",stroke-dasharray:5 3" : "";
-    lines.push(`  classDef ${cls} fill:${_tint(base, 0.86)},stroke:${base},color:${_shade(base, 0.55)}${dash};`);
+    const fill = dark ? _shade(base, 0.6) : _tint(base, 0.86);
+    const stroke = base;                       // keep the palette base as the stroke in both themes
+    const color = dark ? _tint(base, 0.9) : _shade(base, 0.55);
+    lines.push(`  classDef ${cls} fill:${fill},stroke:${stroke},color:${color}${dash};`);
   });
   return lines.join("\n");
 }
@@ -1432,6 +1437,9 @@ function toggleTheme() {
   root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
   setStatus(`theme: ${root.dataset.theme}`, "ok");
   persistUi();
+  // the Mermaid C4 diagram follows the theme, so drop the cached SVGs and redraw
+  _mermaidCache.clear();
+  try { render(); } catch (e) { /* not wired yet during startup */ }
 }
 
 // hotkeys that act on the selected element / open a surface
@@ -4912,6 +4920,11 @@ function renderSeqFilters(aspect) {
 // back to the Mermaid source when the (vendored) Mermaid library is unavailable.
 let _mermaidSeq = 0;
 let _mermaidCache = new Map();   // source → SVG, so a repeated view is not re-parsed/re-laid-out
+// R16.3: the Mermaid diagram follows the app theme — a dark background in dark mode,
+// the light `neutral` theme in light mode.
+function mermaidTheme() {
+  return document.documentElement.dataset.theme === "light" ? "neutral" : "dark";
+}
 function renderC4Mermaid() {
   const host = $("c4-mermaid");
   if (!host) return;
@@ -4960,7 +4973,7 @@ function renderC4Mermaid() {
     return;
   }
   try {
-    window.mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "neutral",
+    window.mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: mermaidTheme(),
                                 flowchart: { curve: "basis", htmlLabels: false, useMaxWidth: true } });
   } catch (e) { /* the render call below falls back to the source */ }
   // R16.2: the diagram must fit the window width and scroll vertically at 100%. A
@@ -4987,11 +5000,12 @@ function svgViewAspect(svg) {
   return p.length >= 4 && p[3] ? p[2] / p[3] : 0;
 }
 function renderMermaidSvg(text) {
-  const hit = _mermaidCache.get(text);
+  const key = mermaidTheme() + "|" + text;
+  const hit = _mermaidCache.get(key);
   if (hit) return Promise.resolve(hit);
   _mermaidSeq += 1;
   return window.mermaid.render("c4mermaid" + _mermaidSeq, text).then(({ svg }) => {
-    _mermaidCache.set(text, svg);
+    _mermaidCache.set(key, svg);
     if (_mermaidCache.size > 16) _mermaidCache.delete(_mermaidCache.keys().next().value);
     return svg;
   });

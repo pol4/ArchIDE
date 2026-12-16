@@ -3664,6 +3664,48 @@ async function runMermaidC4(browser) {
   await page.close();
 }
 
+async function runMermaidTheme(browser) {
+  // R16.3: the Mermaid C4 diagram follows the app theme — dark fill + light text in
+  // dark mode, light fill in light mode — so it reads on the dark canvas.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const g = { nodes: [
+    { id: 'sys://th', type: 'System', name: 'th', parent: null, evidence: ['a'] },
+    { id: 'container://th/c', type: 'Container', name: 'svc', parent: 'sys://th', evidence: ['a'] },
+  ], edges: [] };
+  await fetch(`${BASE}/api/models/mtheme`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: g }) });
+  const lum = (hex) => { const n = parseInt(hex.replace('#', ''), 16); return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255; };
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/`, { waitUntil: 'load' });   // default theme = dark, renderer = mermaid
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'mtheme');
+  await sleep(400);
+  await page.evaluate(() => window.__c4.setView('container:sys://th'));
+  await sleep(1400);
+
+  const fillOf = () => page.evaluate(() => {
+    const src = document.getElementById('c4-mermaid').dataset.mermaid || '';
+    const m = /classDef\s+container\s+fill:(#[0-9a-fA-F]{6})/.exec(src);
+    return m ? m[1] : '';
+  });
+  const themeNow = () => page.evaluate(() => document.documentElement.dataset.theme || 'dark');
+
+  const darkFill = await fillOf();
+  check('R16.3 the Mermaid container fill is dark in dark mode', !!darkFill && lum(darkFill) < 0.45,
+    `${await themeNow()} ${darkFill}`);
+
+  await page.evaluate(() => { if ((document.documentElement.dataset.theme || 'dark') !== 'light') document.getElementById('theme-toggle').click(); });
+  await sleep(1600);
+  const lightFill = await fillOf();
+  check('R16.3 the Mermaid container fill is light in light mode', !!lightFill && lum(lightFill) > 0.7,
+    `${await themeNow()} ${lightFill}`);
+  await page.close();
+}
+
 async function runMermaidC4Layout(browser) {
   // R16.1: a wide model must render as a diagram that fits the window width and
   // scrolls vertically at 100% (LR, not one mega-wide TB row), and an edge to an
@@ -4186,6 +4228,7 @@ async function runLive(browser) {
     await runProjectManage(browser);
     await runSetupContext(browser);
     await runMermaidC4(browser);
+    await runMermaidTheme(browser);
     await runMermaidC4Layout(browser);
     await runPaletteSource(browser);
     await runCanvasRenderer(browser);
