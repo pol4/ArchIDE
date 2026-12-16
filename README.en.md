@@ -90,15 +90,15 @@ In depth: starting concept — [`docs/releases/r0-prototype/STARTING_CONCEPT.md`
 
 | Document | What it covers |
 |---|---|
-| [`docs/RELEASES.md`](docs/RELEASES.md) | **releases (index)**: R0 → previous (R9) → current (R10) → planned (R11) |
-| [`docs/releases/`](docs/releases/r11-internal-agent/ARCHITECTURE.md) | **per-release directory**: `ARCHITECTURE.md`, `IMPLEMENTATION.md`, `NOTES.md` (R0…R12) |
+| [`docs/RELEASES.md`](docs/RELEASES.md) | **releases (index)**: R0 → current (R16) and next steps |
+| [`docs/releases/`](docs/releases/r16-mermaid-c4/ARCHITECTURE.md) | **per-release directory**: `ARCHITECTURE.md`, `IMPLEMENTATION.md`, `NOTES.md` (R0…R16) |
 | [`docs/releases/r0-prototype/STARTING_CONCEPT.md`](docs/releases/r0-prototype/STARTING_CONCEPT.md) | **starting concept (R0)**: the original idea |
-| [`docs/adr/README.md`](docs/adr/README.md) | **architecture decision records (ADR)** |
+| [`docs/adr/README.md`](docs/adr/README.md) | **architecture decision records (ADR-0001…0021)** |
 | [`docs/GRAPH_MODEL.md`](docs/GRAPH_MODEL.md) | **graph model**: organisation, reconstruction, validation, synthesis; RAG integration and data trustworthiness (Russian) |
 | [`docs/PRODUCT_CONCEPT.md`](docs/PRODUCT_CONCEPT.md) | **full product concept** and the staged development logic (Russian) |
 | [`docs/RECONSTRUCTION_AGENT.md`](docs/RECONSTRUCTION_AGENT.md) | **reconstruction agent**: prompts, error detection/fixing, correcting human edits (Russian) |
 | [`docs/INTERNAL_AGENT_CONCEPT.md`](docs/INTERNAL_AGENT_CONCEPT.md) | **new internal agent concept**: an ACI harness for graph/reconstruction/synthesis (Russian) |
-| [`docs/ICEPANEL_C4_VISUAL.md`](docs/ICEPANEL_C4_VISUAL.md) | **IcePanel-like C4 visualisation**: primitives, interactions and implementation variants (Russian) |
+| [`docs/ICEPANEL_C4_VISUAL.md`](docs/ICEPANEL_C4_VISUAL.md) | **IcePanel-like C4 visualisation**: primitives, interactions and the implemented variants (Russian) |
 | [`archide-poc/README.md`](archide-poc/README.md) | PoC README: run, sandbox, gateway, agents |
 
 ## Current state (PoC)
@@ -117,8 +117,17 @@ Implemented in `archide-poc/`:
 - **Two-pass reconstruction** code → documentation with **merging and deviations**;
   validation on the host and inside the agent plus a repair loop (configurable
   number of attempts).
-- **UI:** the graph level by level over C4, breadcrumbs, zoom in/out, source
-  switching (all/code/docs), a self-contained SVG renderer.
+- **UI:** workspaces, command palette, inspector, entity tree, projects, agent feed;
+  the graph level by level over C4 with breadcrumbs, zoom and source switching
+  (all/code/docs).
+- **C4 visualisation (R12–R16):** Structurizr-style views
+  (`landscape`/`context`/`container`/`component` — one level per diagram, a scope
+  boundary, externals outside, drill-down); a **Mermaid** diagram
+  (`flowchart` + `subgraph` zones) as the default renderer — it fits the window
+  width, scrolls vertically and zooms (−/%/+/fit, Ctrl/⌘+wheel); an interactive
+  **canvas** renderer (cards/edges, camera, drag/add/connect, culling/LOD, an a11y
+  mirror) and a self-contained **SVG** for aspect notations; boundary grouping and
+  `group` zones.
 
 Not implemented yet (see [`docs/RELEASES.md`](docs/RELEASES.md) and the ADRs): parts
 flagged as unfinished in the releases.
@@ -156,8 +165,8 @@ After any sufficiently large change the e2e run is mandatory (see [`AGENTS.md`](
 ## Releases (short)
 
 The project's history as a series of releases — from prototype (`R0`) to the
-current version (`R10`; `R11` planned): [`docs/RELEASES.md`](docs/RELEASES.md). Decisions —
-[`docs/adr/`](docs/adr/README.md).
+current version (`R16`): [`docs/RELEASES.md`](docs/RELEASES.md). Decisions —
+[`docs/adr/`](docs/adr/README.md) (ADR-0001…0021).
 
 ## Repository layout
 
@@ -167,14 +176,14 @@ AGENTS.md            mandatory rules for the agent (e2e, tests, agreement)
 docs/                project documentation
   RELEASES.md          release index (see docs/releases/)
   releases/            one directory per release: ARCHITECTURE.md · IMPLEMENTATION.md · NOTES.md
-  adr/                 architecture decision records (ADR-0001…0015)
+  adr/                 architecture decision records (ADR-0001…0021)
 tests/               end-to-end tests (API + browser) + the run_e2e.sh orchestrator
 archide-poc/         the working PoC (server, agents, UI)
   server.py          stdlib HTTP: UI + API + sandbox + LLM gateway
   backend/           model/validation/runner/merge/gateway/…
   agent/             the built-in agent (stdlib) + Dockerfile
   agents/kilo/       the Kilo Code CLI sandbox + Dockerfile
-  frontend/          the UI (no build step) + the SVG renderer
+  frontend/          the UI (no build step) + the C4 renderer (Mermaid · canvas · SVG)
 ```
 
 ## Status

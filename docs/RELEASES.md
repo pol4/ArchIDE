@@ -1,8 +1,8 @@
 # ArchIDE — релизы (индекс)
 
 История проекта как **последовательность релизов**. У каждого релиза — свой каталог
-`docs/releases/<версия>/` с подробными **ARCHITECTURE.md**, **IMPLEMENTATION.md**,
-**NOTES.md** и связанными документами. Решения — в [`adr/`](adr/README.md).
+`docs/releases/<версия>/` с **ARCHITECTURE.md** (у ранних релизов — также
+**IMPLEMENTATION.md** и **NOTES.md**) и связанными документами. Решения — в [`adr/`](adr/README.md).
 
 ## Таймлайн
 
@@ -16,14 +16,14 @@ graph LR
   R5 --> R6["R6 Опыт/RAG/синтез/проекты"]
   R6 --> R7["R7 Развёртывание"]
   R7 --> R8["R8 Платформа farm"]
-  R8 --> R9["R9 Визуал+пример<br/>= предыдущая версия"]
-  R9 --> R10["R10 UI-редизайн<br/>= текущая версия"]
-  R10 --> R11["R11 Внутренний агент (ACI)<br/>= в работе"]
-  R11 --> R12["R12 C4 на canvas<br/>= в работе"]
-  R12 --> R13["R13 Иерархия C4<br/>= завершён"]
-  R13 --> R14["R14 Группировка C4<br/>= завершён"]
-  R14 --> R15["R15 Structurizr-виды<br/>= завершён"]
-  R15 --> R16["R16 Mermaid-C4<br/>= в работе (R16.1–R16.2 ✓)"]
+  R8 --> R9["R9 Визуал+пример"]
+  R9 --> R10["R10 UI-редизайн"]
+  R10 --> R11["R11 Внутренний агент (ACI)"]
+  R11 --> R12["R12 C4 на canvas"]
+  R12 --> R13["R13 Иерархия C4"]
+  R13 --> R14["R14 Группировка C4"]
+  R14 --> R15["R15 Structurizr-виды"]
+  R15 --> R16["R16 Mermaid-C4<br/>= текущая версия"]
 ```
 
 ## Индекс релизов
@@ -39,21 +39,22 @@ graph LR
 | R6 | 2026-10-28 | Ф6–Ф11 | [`r6-experience-rag`](releases/r6-experience-rag/ARCHITECTURE.md) | опыт, RAG, синтез, проекты, UI аспектов |
 | R7 | 2026-10-30 | — | [`r7-deployment`](releases/r7-deployment/ARCHITECTURE.md) | образ станции + Helm |
 | R8 | 2026-11-05/06 | Ф12 | [`r8-platform-farm`](releases/r8-platform-farm/ARCHITECTURE.md) | тенант farm: OIDC, метрики, GitOps |
-| **R9** | 2026-11-07/08 | — | [`r9-visual-example`](releases/r9-visual-example/ARCHITECTURE.md) | **предыдущая версия**: визуал C4 + пример MLScan |
-| **R10** | 2026-11-27/28 | Ф9/UI | [`r10-ui-redesign`](releases/r10-ui-redesign/ARCHITECTURE.md) | **текущая версия**: области работы, консоль, split; проекты Close/Delete |
-| **R11** | 2026-11-30 | Ф3/Ф11 | [`r11-internal-agent`](releases/r11-internal-agent/ARCHITECTURE.md) | **в работе (A1 ✓ A2 ✓ A3 ✓; A4–A6, A7)**: ACI tool-loop + repo-tools + режимы/permissions/бюджет/scripted; сид структуры и роутов; coverage-loop; **retrieval-first** (opt-in; флаг ретрива доходит до сессии — тест `R11 the local session receives the retrieval flag`); метрики (в т.ч. в `meta` прогона); параллельные subagents |
+| **R9** | 2026-11-07/08 | — | [`r9-visual-example`](releases/r9-visual-example/ARCHITECTURE.md) | визуал C4 + пример MLScan |
+| **R10** | 2026-11-27/28 | Ф9/UI | [`r10-ui-redesign`](releases/r10-ui-redesign/ARCHITECTURE.md) | области работы, консоль, split; проекты Close/Delete |
+| **R11** | 2026-11-30 | Ф3/Ф11 | [`r11-internal-agent`](releases/r11-internal-agent/ARCHITECTURE.md) | **в работе (A1–A3 ✓; A4–A7)**: ACI tool-loop + repo-tools + режимы/permissions/бюджет/scripted; сид структуры и роутов; coverage-loop; **retrieval-first** (opt-in; флаг ретрива доходит до сессии — тест `R11 the local session receives the retrieval flag`); метрики (в т.ч. в `meta` прогона); параллельные subagents |
 | **R12** | 2026-12-08 | UI/C4 | [`r12-c4-canvas`](releases/r12-c4-canvas/ARCHITECTURE.md) | **✅ завершён (V1–V4)**: C4 на canvas (карточки/связи, камера, drag/add/connect, детали, режимы, culling/LOD, a11y-зеркало) |
 | **R13** | 2026-12-12 | Ф3/UI | [`r13-hierarchical-aggregation`](releases/r13-hierarchical-aggregation/ARCHITECTURE.md) | **✅ завершён (H1–H4)**: иерархическая агрегация C4 — модель scope (`level/scope_summary/aggregate`), аспект-проходы **по областям** (bounded-промпт, 620k→~5k), рендер уровней + дрилл-даун + агрегация рёбер, метрики сворачивания по уровням; [ADR-0018](adr/ADR-0018-hierarchical-c4-aggregation.md) |
 | **R14** | 2026-12-14 | UI/C4 | [`r14-c4-grouping`](releases/r14-c4-grouping/ARCHITECTURE.md) | **✅ завершён (G1–G4)**: группировка C4 (boundary-рамки по иерархии, cluster layout, auto-уровень); [ADR-0019](adr/ADR-0019-c4-boundary-grouping.md) |
-| **R15** | 2026-12-14 | UI/C4 | [`r15-structurizr-views`](releases/r15-structurizr-views/ARCHITECTURE.md) | **в работе**: визуализация по логике **Structurizr DSL** — представления (один уровень: landscape/context/container/component), scope-рамка + внешние снаружи, дрилл-даун между видами; **canvas — рендер C4 по умолчанию** (живой), **зоны (`group`)** — рамки внутри scope (subsystem/trust-zone/слой), SVG — для нотаций; [ADR-0020](adr/ADR-0020-structurizr-views.md) |
-| **R16** | 2026-12-16 | UI/C4 | [`r16-mermaid-c4`](releases/r16-mermaid-c4/ARCHITECTURE.md) | **в работе (R16.1–R16.2 ✓)**: C4-диаграммы в нотации **Mermaid** (flowchart + subgraph-зоны, как в доках), один основной рендер (`?renderer=mermaid`), зоны/уровни; **R16.1–R16.2**: 100 % = ширина окна + вертикальный скролл, измеряемое направление (`LR`, fallback `TB`), рёбра только между видимыми элементами (нет узлов с сырыми ключами), зум (−/%/+/fit, Ctrl/⌘+колесо); ревью-фиксы: класс `mermaid-renderer` только для C4 (аспекты — в видимом SVG-канвасе), дрилл System → контейнеры, безопасное удаление проекта (`_safe_name`), единый `C4_PALETTE` (SVG/канвас/Mermaid), перф-фиксы (индексация детей, `Set`, кэш Mermaid, seed по корням), чистка мёртвого кода; [ADR-0021](adr/ADR-0021-mermaid-c4-rendering.md) |
+| **R15** | 2026-12-14 | UI/C4 | [`r15-structurizr-views`](releases/r15-structurizr-views/ARCHITECTURE.md) | **✅ завершён**: визуализация по логике **Structurizr DSL** — представления (один уровень: landscape/context/container/component), scope-рамка + внешние снаружи, дрилл-даун между видами; **canvas — рендер C4 по умолчанию** (живой), **зоны (`group`)** — рамки внутри scope (subsystem/trust-zone/слой), SVG — для нотаций; [ADR-0020](adr/ADR-0020-structurizr-views.md) |
+| **R16** | 2026-12-16 | UI/C4 | [`r16-mermaid-c4`](releases/r16-mermaid-c4/ARCHITECTURE.md) | **✅ завершён (R16.1–R16.2 ✓); остаток: экспорт `.mmd`/«copy mermaid», процессы → `sequenceDiagram`**: C4-диаграммы в нотации **Mermaid** (flowchart + subgraph-зоны, как в доках), один основной рендер (`?renderer=mermaid`), зоны/уровни; **R16.1–R16.2**: 100 % = ширина окна + вертикальный скролл, измеряемое направление (`LR`, fallback `TB`), рёбра только между видимыми элементами (нет узлов с сырыми ключами), зум (−/%/+/fit, Ctrl/⌘+колесо); ревью-фиксы: класс `mermaid-renderer` только для C4 (аспекты — в видимом SVG-канвасе), дрилл System → контейнеры, безопасное удаление проекта (`_safe_name`), единый `C4_PALETTE` (SVG/канвас/Mermaid), перф-фиксы (индексация детей, `Set`, кэш Mermaid, seed по корням), чистка мёртвого кода; [ADR-0021](adr/ADR-0021-mermaid-c4-rendering.md) |
 
 ## Что в каждом каталоге
 
-- **`ARCHITECTURE.md`** — архитектура версии (компоненты, данные, потоки, границы).
+- **`ARCHITECTURE.md`** — архитектура версии (компоненты, данные, потоки, границы). Есть у всех релизов.
 - **`IMPLEMENTATION.md`** — реализация (модули, функции, эндпоинты, хранилище, тесты).
 - **`NOTES.md`** — цель/объём/решения (ADR)/свидетельства.
 - У R0 — [`STARTING_CONCEPT.md`](releases/r0-prototype/STARTING_CONCEPT.md) (стартовая концепция).
+- Ранние релизы (R0…R12) несут все три файла; у R13…R16 — `ARCHITECTURE.md` (детали — в ADR и выше).
 
 ## Стартовая идея
 
@@ -75,12 +76,11 @@ graph LR
 
 ## Ближайшие шаги
 
-- **R10 (текущий, UI):** завершить области — **UX-B** (Reconstruct), **UX-C** (Design),
-  **UX-D** (Edit), **UX-E** (доводка); затем публикация релиза (образ + GitOps).
-- **R11 (план, агент):** **A1** ACI-каркас + единый формализованный валидатор; **A2**
-  детерминированный сид графа; **A3** coverage-loop; **A4** subagents/параллель; **A5**
-  синтез; **A6** доводка (permissions/метрики/scripted-тесты).
+- **R16 (текущий, C4/UI):** экспорт `.mmd` / «copy mermaid» активного вида; перевод
+  процессов на `sequenceDiagram` (в доках MLScan процессы — это Mermaid-sequence).
+- **R11 (агент, остаток):** **A4** subagents/параллель (частично), **A5** синтез,
+  **A6** доводка, **A7** (permissions/метрики/scripted-тесты).
 
 ## Решения
 
-[`adr/`](adr/README.md) — архитектурные решения (ADR-0001…0016), общие для релизов.
+[`adr/`](adr/README.md) — архитектурные решения (ADR-0001…0021), общие для релизов.

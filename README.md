@@ -86,15 +86,15 @@ ArchIDE проверяет её непротиворечивость, а код�
 
 | Документ | О чём |
 |---|---|
-| [`docs/RELEASES.md`](docs/RELEASES.md) | **релизы (индекс)**: от прототипа (R0) → предыдущей версии (R9) → текущей (R10) → плана (R11) |
-| [`docs/releases/`](docs/releases/r11-internal-agent/ARCHITECTURE.md) | **каталог на релиз**: `ARCHITECTURE.md`, `IMPLEMENTATION.md`, `NOTES.md` (R0…R12) |
+| [`docs/RELEASES.md`](docs/RELEASES.md) | **релизы (индекс)**: от прототипа (R0) → текущей версии (R16) и ближайших шагов |
+| [`docs/releases/`](docs/releases/r16-mermaid-c4/ARCHITECTURE.md) | **каталог на релиз**: `ARCHITECTURE.md`, `IMPLEMENTATION.md`, `NOTES.md` (R0…R16) |
 | [`docs/releases/r0-prototype/STARTING_CONCEPT.md`](docs/releases/r0-prototype/STARTING_CONCEPT.md) | **стартовая концепция (R0)**: исходная идея |
-| [`docs/adr/README.md`](docs/adr/README.md) | **журнал архитектурных решений (ADR)** |
+| [`docs/adr/README.md`](docs/adr/README.md) | **журнал архитектурных решений (ADR-0001…0021)** |
 | [`docs/GRAPH_MODEL.md`](docs/GRAPH_MODEL.md) | **графовая модель**: организация, реконструкция, валидация, синтез; интеграция с RAG и достоверность данных |
 | [`docs/PRODUCT_CONCEPT.md`](docs/PRODUCT_CONCEPT.md) | **полная концепция продукта** и логика разработки по этапам |
 | [`docs/RECONSTRUCTION_AGENT.md`](docs/RECONSTRUCTION_AGENT.md) | **агент реконструкции**: промпты, обнаружение/исправление ошибок, коррекция правок человека |
 | [`docs/INTERNAL_AGENT_CONCEPT.md`](docs/INTERNAL_AGENT_CONCEPT.md) | **концепт нового внутреннего агента**: ACI-харнесс под граф/реконструкцию/синтез (по практикам Kilo/SWE-agent/Aider/RepoGraph) |
-| [`docs/ICEPANEL_C4_VISUAL.md`](docs/ICEPANEL_C4_VISUAL.md) | **C4-визуализация как в IcePanel**: примитивы, управление и варианты реализации |
+| [`docs/ICEPANEL_C4_VISUAL.md`](docs/ICEPANEL_C4_VISUAL.md) | **C4-визуализация как в IcePanel**: примитивы, управление и реализованные варианты |
 | [`archide-poc/README.md`](archide-poc/README.md) | README PoC: запуск, песочница, шлюз, агенты |
 
 ## Текущее состояние (PoC)
@@ -111,8 +111,17 @@ ArchIDE проверяет её непротиворечивость, а код�
   (extract/truncate/drop).
 - **Двухпроходная реконструкция** код → документация со **слиянием и отклонениями**;
   валидация на хосте и в агенте + цикл доработки (настраиваемое число попыток).
-- **UI:** граф по одному уровню C4, хлебные крошки, zoom in/out, переключение
-  источников (all/code/docs), self-contained SVG-рендер.
+- **UI:** области работы, палитра команд, инспектор, дерево сущностей, проекты,
+  лента агента; граф по одному уровню C4 с хлебными крошками, зумом и переключением
+  источников (all/code/docs).
+- **C4-визуализация (R12–R16):** виды по логике Structurizr
+  (`landscape`/`context`/`container`/`component` — один уровень на диаграмму,
+  scope-рамка, внешние снаружи, дрилл-даун); **диаграмма в нотации Mermaid**
+  (`flowchart` + `subgraph`-зоны) как основной рендер — вписывается в ширину окна,
+  вертикальный скролл, зум (−/%/+/fit, Ctrl/⌘+колесо); интерактивный
+  **canvas**-рендер (карточки/связи, камера, drag/add/connect, culling/LOD,
+  a11y-зеркало) и self-contained **SVG** для нотаций аспектов; группировка
+  (boundary-рамки по иерархии) и зоны (`group`).
 
 Не реализовано (см. [`docs/RELEASES.md`](docs/RELEASES.md) и ADR): ставшие
 обязательными части, отмеченные в релизах как незавершённые.
@@ -164,8 +173,8 @@ bash tests/run_e2e.sh      # API + браузер; печатает E2E RESULT: 
 ## Релизы (кратко)
 
 История проекта как последовательность релизов — от прототипа (`R0`) к текущей
-версии (`R10`; `R11` — план): [`docs/RELEASES.md`](docs/RELEASES.md). Принятые решения —
-[`docs/adr/`](docs/adr/README.md).
+версии (`R16`): [`docs/RELEASES.md`](docs/RELEASES.md). Принятые решения —
+[`docs/adr/`](docs/adr/README.md) (ADR-0001…0021).
 
 ## Структура репозитория
 
@@ -175,14 +184,14 @@ AGENTS.md            обязательные правила для агента
 docs/                документация проекта
   RELEASES.md          индекс релизов (см. docs/releases/)
   releases/            каталог на релиз: ARCHITECTURE.md · IMPLEMENTATION.md · NOTES.md
-  adr/                 архитектурные решения (ADR-0001…0015)
+  adr/                 архитектурные решения (ADR-0001…0021)
 tests/               сквозные тесты (API + браузер) + оркестратор run_e2e.sh
 archide-poc/         рабочий PoC (сервер, агенты, UI)
   server.py          stdlib HTTP: UI + API + sandbox + LLM-шлюз
   backend/           модель/валидация/runner/merge/gateway/…
   agent/             встроенный агент (stdlib) + Dockerfile
   agents/kilo/       sandbox Kilo Code CLI + Dockerfile
-  frontend/          UI (без сборки) + SVG-рендер
+  frontend/          UI (без сборки) + C4-рендер (Mermaid · canvas · SVG)
 ```
 
 ## Статус

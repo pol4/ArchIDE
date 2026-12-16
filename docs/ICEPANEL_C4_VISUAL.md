@@ -42,32 +42,48 @@ IcePanel, сопоставляет с текущим рендером ArchIDE и
   Model Objects (с подтверждением и списком последствий);
 - 3-dot меню объекта; массовые операции; поиск/фильтры.
 
-## 2. Текущий рендер ArchIDE (что уже есть)
+## 2. Рендер ArchIDE (что уже есть)
 
-- `C4_KIND` (app.js) — форма по типу: person/system/external/container/component/database/
-  deployment/interface/process/behavior/…; границы `c4-boundary`; связи с `marker-end`.
-- На карточке: `node-label` (имя) + `node-type` (тип/источник); **нет иконки, technology,
-  display description, status-badge, owner/tags**.
-- Есть уровни L1–L4, крошки, зум, срезы, аспекты-подзакладки, split, линза, ресайз,
-  перетаскивание с сохранением раскладки, инспектор элемента (id/type/name/parent/evidence).
+Три рендера, переключатель `▦` и `?renderer=mermaid|canvas|svg`:
 
-## 3. Разрыв (gap)
+- **Mermaid (R16, основной рендер C4)** — `flowchart` + `subgraph`-зоны, C4-классы;
+  вписывается в ширину окна, вертикальный скролл, зум (−/%/+/fit, Ctrl/⌘+колесо);
+  единый `C4_PALETTE` для SVG/канваса/Mermaid; [ADR-0021](adr/ADR-0021-mermaid-c4-rendering.md).
+- **Canvas (R12)** — карточки: **иконка по типу**, имя, `technology · type`, `display`,
+  **status-badge**; границы-рамки; камера (pan/zoom), drag/add/connect, culling/LOD,
+  a11y-зеркало; [ADR-0017](adr/ADR-0017-c4-canvas-renderer.md).
+- **SVG** — нотации аспектов (ER/BPMN/state/tree/table/sequence), формы `C4_KIND`,
+  границы `c4-boundary`, связи с `marker-end`.
+
+Плюс: **виды по логике Structurizr (R15)** — landscape/context/container/component
+(один уровень на диаграмму, scope-рамка, внешние снаружи, дрилл-даун; [ADR-0020](adr/ADR-0020-structurizr-views.md));
+**группировка (R14)** — boundary-рамки по иерархии, cluster layout ([ADR-0019](adr/ADR-0019-c4-boundary-grouping.md));
+**иерархическая агрегация (R13)** — анализ по scope-областям ([ADR-0018](adr/ADR-0018-hierarchical-c4-aggregation.md));
+уровни L1–L4, крошки, срезы, аспекты-подзакладки, split, линза, ресайз, перетаскивание
+с сохранением раскладки, инспектор элемента (id/type/name/parent/evidence).
+
+## 3. Разрыв (gap) → статус
 
 | Примитив/механизм IcePanel | У нас |
 |---|---|
-| Иконка по технологии/типу | нет (только цвет/форма) |
-| Technology choices | нет |
-| Display description на карточке | нет (только имя+тип) |
-| Status badge (Live/Future/Deprecated/Removed) | нет (есть `deviation` при слиянии) |
+| Иконка по технологии/типу | ✅ canvas: иконка по **типу** (по технологии — нет) |
+| Technology choices | ✅ canvas: `technology · type` на карточке |
+| Display description на карточке | ✅ canvas: `display` |
+| Status badge (Live/Future/Deprecated/Removed) | ✅ canvas: status-badge (+ `deviation` при слиянии) |
 | Owner/team, Tags, Domain | частично: `owner` в edit gate; tags — нет |
-| Левый `+` палитра с drag&drop | нет (есть палитра команд и «＋» внутри уровня) |
-| «Связь в пустое место → новый объект» | нет |
-| Правая панель деталей объекта (rich) | инспектор минимальный |
-| Remove-from-view ≠ Delete-from-model | есть только Delete (referential actions) |
+| Левый `+` палитра с drag&drop | ✅ canvas: палитра «＋» + drag&drop |
+| «Связь в пустое место → новый объект» | ✅ canvas: connect-new |
+| Правая панель деталей объекта (rich) | ✅ canvas: детали выбранного элемента |
+| Remove-from-view ≠ Delete-from-model | частично: Delete (referential actions) есть |
 | Dependencies focus view | нет |
 | Flows (нумерованные шаги) | есть `sequence`-нотация, но не оверлей по связям |
 | Tags/perspectives оверлей | аспекты/split (близко) |
 | Drafting (current vs future) | нет (есть graphdiff/приёмка) |
+
+**Реализовано в R12–R16:** карточки с иконкой/technology/display/status (вариант **A**),
+левая палитра `+` с drag&drop, connect-new, панель деталей, boundary-группы, C4-виды
+(Structurizr-логика) и Mermaid-рендер. **Осталось из плана:** Dependencies-focus, Flows-оверлей,
+Tags-оверлей, current↔future, remove-from-view ≠ delete.
 
 ## 4. Расширение модели данных (минимально инвазивное)
 

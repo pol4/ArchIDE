@@ -35,7 +35,7 @@ archide-poc/
     main.py            optional FastAPI variant of the same API
   agent/               built-in agent (core.py + sandbox.py) + Dockerfile
   agents/kilo/         Kilo Code CLI sandbox (entrypoint.js) + Dockerfile
-  frontend/            single-page UI + self-contained SVG graph renderer
+  frontend/            single-page UI + C4 renderer (Mermaid · canvas · SVG)
   data/                persisted config.json (created at runtime)
 ```
 
@@ -70,7 +70,7 @@ Without Docker or an LLM you can still exercise the whole pipeline:
 
 The interface is graph-first (aspects and actions open from the graph element
 itself); the workspace is organised around tasks (Reconstruct · Study · Design ·
-Edit): see [`../docs/RELEASES.md`](../docs/RELEASES.md) (R10).
+Edit): see [`../docs/RELEASES.md`](../docs/RELEASES.md) (R16).
 
 ## Architect workflow
 
@@ -153,15 +153,22 @@ file-sharing** (unlike bind mounts), so it works on Docker Desktop as-is.
 
 API: `GET /api/volume` (inspect), `POST /api/volume/reset` (recreate empty).
 
-## Graph view (one level at a time)
+## Graph view (one C4 level at a time)
 
-For any non-trivial system the whole tree is unreadable, so the canvas shows
-**exactly one C4 level at a time**:
+For any non-trivial system the whole tree is unreadable, so a view shows **exactly
+one C4 level at a time**, following Structurizr logic (R15): landscape → system
+context → containers → components, each with a scope boundary, connected externals
+outside and drill-down between views (`⊕` / breadcrumb / zoom out). Zones (`group`)
+are drawn as nested frames inside the scope (R14); large models are analysed per
+scope (R13, bounded prompt).
 
-- default view = the children of the root (containers, L2);
-- the **breadcrumb** (`System › Container › …`) and **zoom out** go up a level;
-- clicking a node with `⊕` (**zoom in**) opens the next level (its children);
-- the current level is labelled in the canvas corner (`Container (L2)`, …).
+Three renderers, switchable with `▦` / `?renderer=mermaid|canvas|svg`:
+
+- **Mermaid** (default, R16) — a `flowchart` with `subgraph` zones and C4 classes;
+  fits the window width, scrolls vertically, zooms (−/%/+/fit, Ctrl/⌘+wheel);
+- **canvas** (R12) — object cards (icon, name, `technology · type`, display, status),
+  camera (pan/zoom), drag/add/connect, culling/LOD, an a11y mirror;
+- **SVG** — the aspect notations (ER/BPMN/state/tree/table/sequence).
 
 Only edges between the nodes of the current level are drawn. The reconstruction is
 **source-code-driven**: the compressor keeps source files and manifests first and
