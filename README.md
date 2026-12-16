@@ -112,6 +112,7 @@ MLScan → события агента → C4-модель в Mermaid и на к
 | Документ | О чём |
 |---|---|
 | [`docs/PROJECT_OVERVIEW.md`](docs/PROJECT_OVERVIEW.md) | **обзор проекта**: суть, подход, идеи архитектуры, результаты со скриншотами, сложности и следующие шаги |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | **план доработок (roadmap)**: приоритеты, статусы, критерии готовности |
 | [`docs/RELEASES.md`](docs/RELEASES.md) | **релизы (индекс)**: от прототипа (R0) → текущей версии (R16) и ближайших шагов |
 | [`docs/releases/`](docs/releases/r16-mermaid-c4/ARCHITECTURE.md) | **каталог на релиз**: `ARCHITECTURE.md`, `IMPLEMENTATION.md`, `NOTES.md` (R0…R16) |
 | [`docs/releases/r0-prototype/STARTING_CONCEPT.md`](docs/releases/r0-prototype/STARTING_CONCEPT.md) | **стартовая концепция (R0)**: исходная идея |

@@ -116,6 +116,7 @@ MLScan → agent events → the C4 model in Mermaid and on the canvas with level
 | Document | What it covers |
 |---|---|
 | [`docs/PROJECT_OVERVIEW.md`](docs/PROJECT_OVERVIEW.md) | **project overview**: idea, approach, architecture, results with screenshots, difficulties, next steps (Russian) |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | **roadmap**: priorities, statuses, done criteria (Russian) |
 | [`docs/RELEASES.md`](docs/RELEASES.md) | **releases (index)**: R0 → current (R16) and next steps |
 | [`docs/releases/`](docs/releases/r16-mermaid-c4/ARCHITECTURE.md) | **per-release directory**: `ARCHITECTURE.md`, `IMPLEMENTATION.md`, `NOTES.md` (R0…R16) |
 | [`docs/releases/r0-prototype/STARTING_CONCEPT.md`](docs/releases/r0-prototype/STARTING_CONCEPT.md) | **starting concept (R0)**: the original idea |
