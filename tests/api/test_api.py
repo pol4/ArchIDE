@@ -378,6 +378,24 @@ def main() -> int:
         agent_core.call_llm = _orig_ret
     check("R11/A7 retrieval-first sends a repo map, not the full source", _ok_ret, _base[:160])
 
+    # R11: the runner must mirror the mode/retrieval flags onto cfg.llm, because the
+    # session rebuilds its llm from cfg — a flag set only on the runner-side llm is lost
+    from backend.runner import _mirror_session_flags, _open_session
+    _cfg_m = {"llm": {"mode": "live"}, "agent": {"max_repairs": 1}}
+    _mirror_session_flags(_cfg_m, {"allowed_tools": ["read"], "retrieval": True})
+    check("R11 the runner mirrors retrieval/allowed_tools into cfg.llm",
+          _cfg_m["llm"].get("retrieval") is True and _cfg_m["llm"].get("allowed_tools") == ["read"],
+          str(_cfg_m["llm"]))
+    _cfg_off = {"llm": {}}
+    _mirror_session_flags(_cfg_off, {"allowed_tools": None, "retrieval": False})
+    check("R11 retrieval stays off when agent_retrieval is false (rollback lever)",
+          _cfg_off["llm"].get("retrieval") is False, str(_cfg_off["llm"]))
+    _sess_ret = _open_session({"kind": "builtin", "id": "builtin"}, "r", [("a.py", "x")],
+                              _cfg_m, None, lambda *a: None, "local")
+    check("R11 the session reads the retrieval flag from cfg.llm",
+          _sess_ret is not None and getattr(_sess_ret, "_session", None).retrieval is True,
+          str(getattr(_sess_ret, "_session", None)))
+
     # R11/A5 - requirement extraction from documents (synthesis), deterministic
     _calls3 = {"n": 0}
 
@@ -519,14 +537,116 @@ def main() -> int:
           str(cfg_par.get("context"))[:120])
     put_config({"context": {"aspect_parallel": False}})
 
-    # PRJ - a project can be deleted (its models are kept)
-    _, pj = req("POST", "/api/projects", {"name": "tempdel"})
+    # H1 (C4) - hierarchical scope model: levels, subtree, bounded summary, aggregation
+    from backend import scope as _scope
+    _h1 = {"nodes": [
+        {"id": "system://s", "type": "System", "name": "s", "parent": None},
+        {"id": "container://s/c1", "type": "Container", "name": "c1", "parent": "system://s"},
+        {"id": "container://s/c2", "type": "Container", "name": "c2", "parent": "system://s"},
+        {"id": "component://s/c1.a", "type": "Component", "name": "a", "parent": "container://s/c1"},
+        {"id": "component://s/c1.b", "type": "Component", "name": "b", "parent": "container://s/c1"},
+        {"id": "module://s/c1/a/x.py", "type": "Module", "name": "x.py", "parent": "component://s/c1.a"},
+        {"id": "module://s/c1/b/y.py", "type": "Module", "name": "y.py", "parent": "component://s/c1.b"},
+    ], "edges": [
+        {"source": "module://s/c1/a/x.py", "target": "module://s/c1/b/y.py", "type": "depends_on"},
+        {"source": "component://s/c1.a", "target": "component://s/c1.b", "type": "calls"},
+    ]}
+    check("H1 levels: System=1 Container=2 Component=3 Module=4",
+          _scope.level_of({"type": "System"}) == 1 and _scope.level_of({"type": "Container"}) == 2
+          and _scope.level_of({"type": "Component"}) == 3 and _scope.level_of({"type": "Module"}) == 4,
+          "levels")
+    check("H1 scope_ids returns the subtree only",
+          _scope.scope_ids(_h1["nodes"], "container://s/c1") == {
+              "container://s/c1", "component://s/c1.a", "component://s/c1.b",
+              "module://s/c1/a/x.py", "module://s/c1/b/y.py"},
+          str(_scope.scope_ids(_h1["nodes"], "container://s/c1")))
+    _big = {"nodes": [_h1["nodes"][0]] + [
+        {"id": f"module://s/m{i}", "type": "Module", "name": f"m{i}", "parent": "system://s"}
+        for i in range(5000)], "edges": []}
+    _bsum = _scope.scope_summary(_big, "system://s", max_children=40, max_chars=8000)
+    check("H1 scope_summary is bounded (no whole-graph dump)", len(_bsum) <= 8000, f"len={len(_bsum)}")
+    _hp = json.loads(_scope.scope_summary(_h1, "container://s/c1"))
+    _hp_ids = {n["id"] for n in _hp["nodes"]}
+    check("H1 scope_summary is a bounded {nodes,edges} view of the scope",
+          _hp["scope"] == "container://s/c1"
+          and {"container://s/c1", "component://s/c1.a", "component://s/c1.b"} <= _hp_ids
+          and "module://s/c1/a/x.py" not in _hp_ids
+          and any(e["type"] == "calls" for e in _hp["edges"]), json.dumps(_hp)[:160])
+    _agg = _scope.aggregate(_h1, "container://s/c1")
+    check("H1 aggregate rolls a cross-child edge up to a boundary edge with a count",
+          any(b["source"] == "component://s/c1.a" and b["target"] == "component://s/c1.b"
+              and b["type"] == "calls" and b["count"] == 1 for b in _agg["boundary_edges"]),
+          str(_agg["boundary_edges"]))
+
+    # H2 - the aspect pass is scope-bounded: a large graph yields a small prompt
+    from backend.metamodel import ASPECTS as _ASP2
+    from backend.prompt import build_aspect_prompt as _bap
+    _scopes = _scope.aspect_scopes(_big["nodes"], _ASP2["interface"], max_scopes=40)
+    _sp = _scope.scope_summary(_big, _scopes[0]["id"], max_chars=40000) if _scopes else ""
+    _spr = _bap("big", "interface", _ASP2["interface"]["node_types"],
+                list(_ASP2["interface"]["edge_types"]), {"Interface": ["Component"]},
+                _sp, 3, retrieval=True, scope=(_scopes[0]["id"] if _scopes else None))
+    check("H2 an aspect pass is scoped and bounded (never the whole graph)",
+          bool(_scopes) and len(_spr) < 20000 and "## Scope (C4)" in _spr,
+          f"scopes={len(_scopes)} prompt_len={len(_spr)}")
+
+    # H4 - aggregation metrics: how the flat model collapses per C4 level
+    from backend.scope import aggregation_metrics as _aggm
+    _am = _aggm(_h1)
+    check("H4 aggregation metrics report the per-level collapse",
+          _am["1"]["nodes"] == 1 and _am["2"]["nodes"] == 3 and _am["4"]["nodes"] == 7
+          and _am["3"]["edges"] == 2 and _am["2"]["edges"] == 0, str(_am))
+    from backend.merge import coverage_report as _cov
+    _rep = _cov(_h1)
+    check("H4 the coverage report carries the aggregation section",
+          _rep.get("aggregation", {}).get("4", {}).get("nodes") == 7,
+          str(_rep.get("aggregation"))[:140])
+
+    # G4 - aspect nodes are *content* inside the backbone: a level shows components,
+    # not every interface/operation/data element.
+    _g4 = {"nodes": [
+        {"id": "system://g", "type": "System", "name": "g", "parent": None},
+        {"id": "container://g/c", "type": "Container", "name": "c", "parent": "system://g"},
+        {"id": "component://g/c.x", "type": "Component", "name": "x", "parent": "container://g/c"},
+        {"id": "iface://g/c.x", "type": "Interface", "name": "api", "parent": "component://g/c.x"},
+        {"id": "operation://g/c.x/0", "type": "Operation", "name": "GET /", "parent": "iface://g/c.x"},
+    ], "edges": []}
+    check("G4 aspect nodes roll up into their backbone owner (level shows components)",
+          _aggm(_g4)["3"]["nodes"] == 3 and _aggm(_g4)["2"]["nodes"] == 2, str(_aggm(_g4)))
+
+    # G1 - nested C4 group boxes (boundaries) derived from the hierarchy
+    from backend.scope import groups as _groups
+    _gs = {g["id"]: g for g in _groups(_h1)}
+    check("G1 groups: one boundary per parent, with its visible children",
+          set(_gs) == {"system://s", "container://s/c1", "component://s/c1.a", "component://s/c1.b"}
+          and _gs["system://s"]["members"] == ["container://s/c1", "container://s/c2"]
+          and _gs["component://s/c1.a"]["parent"] == "container://s/c1", str(list(_gs)))
+    _gc = _groups(_h1, ["container://s/c1", "container://s/c2"])
+    check("G1 groups nest and respect the visible set (a level view)",
+          len(_gc) == 1 and _gc[0]["id"] == "system://s"
+          and _gc[0]["members"] == ["container://s/c1", "container://s/c2"]
+          and _gc[0]["parent"] is None, str(_gc))
+
+    # PRJ - deleting a project removes it AND its data (model/runs); the model
+    # migration must not resurrect the project afterwards
+    req("PUT", "/api/models/prjmodel", {"graph": {"nodes": [
+        {"id": "sys://p", "type": "System", "parent": None, "evidence": ["a"]}], "edges": []}})
+    st_pj, pj = req("POST", "/api/projects", {"name": "prjdel", "model": "prjmodel"})
     pj_id = (pj.get("project") or {}).get("id")
+    check("PRJ a project can be created with a model", st_pj == 200 and pj_id == "prjdel", str(pj)[:120])
     st_dj, dj = req("DELETE", f"/api/projects/{pj_id}")
     _, listing_after = req("GET", "/api/projects")
-    gone = pj_id not in [p.get("id") for p in (listing_after.get("projects") or [])]
-    check("PRJ a project can be deleted", st_dj == 200 and dj.get("ok") is True and gone,
-          f"{st_dj} {dj} gone={gone}")
+    ids_after = [p.get("id") for p in (listing_after.get("projects") or [])]
+    st_m, _ = req("GET", "/api/models/prjmodel")
+    check("PRJ deleting a project removes it and its model (no re-migration)",
+          st_dj == 200 and dj.get("ok") is True and pj_id not in ids_after and st_m == 404,
+          f"gone={pj_id not in ids_after} model={st_m} ids={ids_after[:8]}")
+    st_pj2, pj2 = req("POST", "/api/projects", {"name": "tempdel"})
+    temp_id = (pj2.get("project") or {}).get("id")
+    st_dj2, _ = req("DELETE", f"/api/projects/{temp_id}")
+    _, listing2 = req("GET", "/api/projects")
+    check("PRJ a model-less project can be deleted",
+          st_dj2 == 200 and temp_id not in [p.get("id") for p in (listing2.get("projects") or [])], str(temp_id))
     st_404, _ = req("DELETE", "/api/projects/nope-nope")
     check("PRJ deleting an unknown project is 404", st_404 == 404, str(st_404))
 
@@ -1102,6 +1222,24 @@ def main() -> int:
                 "context": {"compare_docs": False, "extract_aspects": True, "aspect_passes": True,
                             "aspect_list": ["data", "interface", "behavior", "process",
                                             "deployment", "access", "quality"]}})
+
+    # R11/A4/H2 - the parallel path is scope-aware: one subagent per (aspect, scope)
+    par_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _AspectStub)
+    threading.Thread(target=par_srv.serve_forever, daemon=True).start()
+    put_config({"llm": {"base_url": f"http://127.0.0.1:{par_srv.server_address[1]}/v1",
+                        "api_key": "", "model": "stub", "mode": "live", "timeout": 30},
+                "agent": {"runner": "local"},
+                "context": {"compare_docs": False, "extract_aspects": False, "aspect_passes": True,
+                            "aspect_parallel": True, "aspect_list": ["data", "interface"]}})
+    try:
+        snap_pp, _ = run_and_wait(REPO, "builtin", timeout=120)
+        pptypes = {n["type"] for n in (snap_pp.get("graph") or {}).get("nodes", [])}
+        check("R11/A4/H2 parallel scoped aspect subagents add their aspects",
+              "DataEntity" in pptypes and "Interface" in pptypes, str(sorted(pptypes)))
+    finally:
+        par_srv.shutdown()
+        par_srv.server_close()
+    put_config({"context": {"aspect_parallel": False}})
 
     # Ф3.10 - one sandbox container serves the whole run: with aspect passes on,
     # the base pass and every aspect pass are requests in the SAME session, so

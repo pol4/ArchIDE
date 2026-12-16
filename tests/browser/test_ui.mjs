@@ -200,7 +200,7 @@ async function runDemo(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/?demo=1`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?demo=1&renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#canvas > g > g').length > 0, { timeout: 15000 });
 
   const n0 = await nodeCount(page);
@@ -244,7 +244,7 @@ async function runAspects(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/?demo=aspects`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?demo=aspects&renderer=svg`, { waitUntil: 'load' });
   await openSidebar(page);
   await page.waitForFunction(() => document.querySelectorAll('#canvas > g > g').length > 0, { timeout: 15000 });
 
@@ -295,7 +295,7 @@ async function runViews(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/?demo=aspects`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?demo=aspects&renderer=svg`, { waitUntil: 'load' });
   await openSidebar(page);
   await page.waitForFunction(() => document.querySelectorAll('#canvas > g > g').length > 0, { timeout: 15000 });
 
@@ -320,7 +320,7 @@ async function runDocs(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
   await openSidebar(page);
   await openAgentPane(page);
@@ -361,7 +361,7 @@ async function runComm(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
   await openSidebar(page);
   await openAgentPane(page);
@@ -421,7 +421,7 @@ async function runPrompt(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
   await openSidebar(page);
   await openAgentPane(page);
@@ -459,7 +459,7 @@ async function runPreview(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
   await openSidebar(page);
   await openAgentPane(page);
@@ -510,7 +510,7 @@ async function runChatEdit(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
   await openSidebar(page);
   await openAgentPane(page);
@@ -564,7 +564,7 @@ async function runGenerate(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
   await openSidebar(page);
 
@@ -611,7 +611,7 @@ async function runVisualEdit(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
   await openSidebar(page);
 
@@ -666,7 +666,7 @@ async function runSliceView(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
   await openSidebar(page);
 
@@ -720,7 +720,7 @@ async function runAspectViews(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
   await openSidebar(page);
   await loadModel(page, 'av');
@@ -827,7 +827,7 @@ async function runNavLayers(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
   await openSidebar(page);
   await loadModel(page, 'nl');
@@ -875,7 +875,7 @@ async function runSequenceView(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
   await openSidebar(page);
   await loadModel(page, 'sq');
@@ -979,7 +979,7 @@ async function runNotations(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
   await openSidebar(page);
   await loadModel(page, 'nt');
@@ -1051,7 +1051,7 @@ async function runWindowsNav(browser) {
   const client = await page.createCDPSession();
   await client.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: DOWNLOAD_DIR });
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
   await openSidebar(page);
   await loadModel(page, 'wn');
@@ -1100,12 +1100,13 @@ async function runWindowsNav(browser) {
   await sleep(400);
   const level = await page.evaluate(() => {
     const boxes = [...document.querySelectorAll('#canvas rect.node-box')];
-    return { boxes: boxes.length, text: document.querySelector('#canvas').textContent,
-             hasContainer: /Container/.test(document.querySelector('#canvas').textContent) };
+    const kinds = [...document.querySelectorAll('#canvas g[data-c4]')].map((g) => g.getAttribute('data-c4'));
+    return { boxes: boxes.length, kinds, text: document.querySelector('#canvas').textContent };
   });
   check('Ф2.13 level jump shows one whole C4 level',
-    level.boxes === 2 && /Alpha/.test(level.text) && /Beta/.test(level.text) && !level.hasContainer,
-    JSON.stringify({ boxes: level.boxes, hasContainer: level.hasContainer }));
+    level.boxes === 2 && /Alpha/.test(level.text) && /Beta/.test(level.text)
+    && !level.kinds.includes('container'),
+    JSON.stringify({ boxes: level.boxes, kinds: level.kinds }));
 
   // node search reveals + selects a node
   await page.$eval('#node-search', (el) => { el.value = 'Order'; });
@@ -1142,7 +1143,7 @@ async function runArchitectPanel(browser) {
   const client = await page.createCDPSession();
   await client.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: DOWNLOAD_DIR });
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
   await openSidebar(page);
 
@@ -1231,7 +1232,7 @@ async function runLayout(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
 
   const shell = await page.evaluate(() => {
@@ -1310,7 +1311,7 @@ async function runInspector(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await openSidebar(page);
   await loadModel(page, 'ins');
@@ -1428,7 +1429,7 @@ async function runLens(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await openSidebar(page);
   await loadModel(page, 'ln');
@@ -1488,7 +1489,7 @@ async function runAgentPanel(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await openSidebar(page);
   await loadModel(page, 'ag');
@@ -1562,7 +1563,7 @@ async function runPalette(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await openSidebar(page);
   await loadModel(page, 'pal');
@@ -1634,7 +1635,7 @@ async function runPolish(browser) {
   const page = await browser.newPage();
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.evaluate(() => { try { localStorage.clear(); } catch (e) {} });
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
@@ -1741,7 +1742,7 @@ async function runProjects(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await page.waitForFunction(() => document.querySelectorAll('#project-select option').length > 0, { timeout: 20000 });
 
@@ -1813,7 +1814,7 @@ async function runReconstructButton(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1440, height: 900 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await page.evaluate(() => document.getElementById('btab-projects').click());
   await sleep(400);
@@ -1854,7 +1855,7 @@ async function runAuthGuard(browser) {
     const page = await browser.newPage();
     await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
     await page.setViewport({ width: 1280, height: 900 });
-    await page.goto(`${BASE}/`, { waitUntil: 'load' });
+    await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
     await sleep(1500);
     const probe = await page.evaluate(async () => {
       const r = await fetch('/api/agents');
@@ -1881,7 +1882,7 @@ async function runDialogueStore(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
 
   await page.evaluate(() => document.getElementById('btab-projects').click());
@@ -1958,7 +1959,7 @@ async function runRagAnswer(browser) {
     await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
     page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
     await page.setViewport({ width: 1680, height: 1000 });
-    await page.goto(`${BASE}/`, { waitUntil: 'load' });
+    await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
     await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
     await page.click('#btab-agent');
     await sleep(300);
@@ -2000,7 +2001,7 @@ async function runProjectRepoPrefill(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1440, height: 900 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await page.evaluate(() => document.getElementById('btab-projects').click());
   await sleep(400);
@@ -2045,7 +2046,7 @@ async function runSynthesis(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
 
   // the synthesis lands in a project, so the result is tracked like any other work
@@ -2183,7 +2184,7 @@ async function runCanvasLayout(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await loadModel(page, 'layoutui');
   await page.waitForFunction(() => document.querySelectorAll('#canvas rect.node-box').length > 0, { timeout: 20000 });
@@ -2356,7 +2357,7 @@ async function runC4Notation(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await loadModel(page, 'c4nota');
   await page.$eval('#lvl-down', (el) => { el.value = '4'; el.dispatchEvent(new Event('change', { bubbles: true })); });
@@ -2619,7 +2620,7 @@ async function runReviewFixes(browser) {
   await fetch(`${BASE}/api/models/seedfix`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ graph: seed }) });
 
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await loadModel(page, 'seedfix');
   await page.waitForFunction(() => document.querySelectorAll('#canvas rect.node-box').length > 0, { timeout: 20000 });
@@ -2675,7 +2676,7 @@ async function runWalkthrough(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
 
   // 1. a project owns the run
@@ -2766,7 +2767,7 @@ async function runTemplates(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await sleep(600);
 
@@ -2811,7 +2812,7 @@ async function runBottomPanel(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
 
   const tabs = await page.evaluate(() => ['btab-events', 'btab-agent', 'btab-projects']
@@ -2912,7 +2913,7 @@ async function runChatCommands(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await openSidebar(page);
   await loadModel(page, 'chatCmd');
@@ -2995,7 +2996,7 @@ async function runValidationPanel(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await openSidebar(page);
   await loadModel(page, 'valPanel');
@@ -3069,7 +3070,7 @@ async function runExportImport(browser) {
   const client = await page.createCDPSession();
   await client.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: DOWNLOAD_DIR });
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
   await openSidebar(page);
 
@@ -3138,7 +3139,7 @@ async function runShell(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/?demo=1`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?demo=1&renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
 
   // the status bar must mirror the demo model, so take the expected counts from it
@@ -3244,7 +3245,7 @@ async function runProblems(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await openSidebar(page);
   await loadModel(page, 'probPanel');
@@ -3319,7 +3320,7 @@ async function runTrace(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
 
   const present = await page.evaluate(() => !!document.getElementById('btab-trace'));
@@ -3361,7 +3362,7 @@ async function runDiff(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
 
   const present = await page.evaluate(() => !!document.getElementById('btab-diff'));
@@ -3421,7 +3422,7 @@ async function runSplit(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await openSidebar(page);
   await loadModel(page, 'splitF');
@@ -3468,7 +3469,7 @@ async function runAgentToolsUi(browser) {
   const page = await browser.newPage();
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   await page.setViewport({ width: 1280, height: 900 });
-  await page.goto(`${BASE}/?demo=1`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?demo=1&renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await page.evaluate(() => { window.appendEvents([{ type: 'status', text: 'tool `list` (1/8)' }]); });
   await sleep(200);
@@ -3482,13 +3483,21 @@ async function runProjectManage(browser) {
   await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
   await fetch(`${BASE}/api/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name: 'closeme' }) });
+  // a project that owns a model, to prove delete clears the list AND the view
+  await fetch(`${BASE}/api/models/prjdel`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ graph: { nodes: [
+      { id: 'sys://pd', type: 'System', name: 'PD', parent: null, evidence: ['a'] },
+      { id: 'container://pd/c', type: 'Container', name: 'C', parent: 'sys://pd', evidence: ['a'] },
+    ], edges: [{ source: 'sys://pd', target: 'container://pd/c', type: 'depends_on' }] } }) });
+  await fetch(`${BASE}/api/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'prjdel', model: 'prjdel' }) });
 
   const page = await browser.newPage();
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   page.on('dialog', (d) => d.accept());
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await page.evaluate(() => { const b = document.getElementById('btab-projects'); if (b) b.click(); });
   await sleep(400);
@@ -3512,6 +3521,24 @@ async function runProjectManage(browser) {
   await sleep(300);
   const cleared = await page.evaluate(() => document.getElementById('project-select').value);
   check('PRJ closing a project clears the active selection', cleared === '', String(cleared));
+
+  // PRJ: deleting a project that owns a model clears the list, the model and the view
+  await page.select('#project-select', 'prjdel');
+  await sleep(800);
+  const loadedNodes = await page.evaluate(() => document.querySelectorAll('#canvas > g > g').length);
+  await page.click('#bp_delete');
+  await sleep(900);
+  const afterDel = await (await fetch(`${BASE}/api/projects`)).json();
+  const idsDel = (afterDel.projects || []).map((p) => p.id);
+  const modelGone = await fetch(`${BASE}/api/models/prjdel`).then((r) => r.status);
+  const clearedDel = await page.evaluate(() => ({
+    project: document.getElementById('project-select').value,
+    nodes: document.querySelectorAll('#canvas > g > g').length,
+  }));
+  check('PRJ deleting a project with a model clears the list, the model and the view',
+    loadedNodes > 0 && !idsDel.includes('prjdel') && modelGone === 404
+    && clearedDel.project === '' && clearedDel.nodes === 0,
+    JSON.stringify({ loadedNodes, idsDel, modelGone, clearedDel }));
   await page.close();
 }
 
@@ -3521,7 +3548,7 @@ async function runSetupContext(browser) {
   const page = await browser.newPage();
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await page.click('#setup-open');
   await sleep(300);
@@ -3535,6 +3562,147 @@ async function runSetupContext(browser) {
     String((cfg.llm || {}).max_context_chars));
   await page.$eval('#setup-close', (el) => el.click());
   await sleep(200);
+  await page.close();
+}
+
+async function runMermaidC4(browser) {
+  // R16: the C4 view is a Mermaid diagram (the notation the MLScan docs use)
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const g = { nodes: [
+    { id: 'sys://m', type: 'System', name: 'M', parent: null, evidence: ['a'] },
+    { id: 'container://m/cp', type: 'Container', name: 'CP', parent: 'sys://m', group: 'Control plane', evidence: ['a'] },
+    { id: 'container://m/sb', type: 'Container', name: 'SB', parent: 'sys://m', group: 'Sandbox', evidence: ['a'] },
+    { id: 'external://m/ext', type: 'ExternalSystem', name: 'Ext', parent: null, evidence: ['a'] },
+    { id: 'actor://m/user', type: 'Actor', name: 'User', parent: null, evidence: ['a'] },
+  ], edges: [{ source: 'external://m/ext', target: 'container://m/cp', type: 'calls' },
+              { source: 'actor://m/user', target: 'container://m/cp', type: 'calls' },
+              { source: 'container://m/cp', target: 'container://m/sb', type: 'depends_on' }] };
+  await fetch(`${BASE}/api/models/mermaidc4`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: g }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/`, { waitUntil: 'load' });   // default renderer = mermaid
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'mermaidc4');
+  await sleep(400);
+  await page.evaluate(() => window.__c4.setView('container:sys://m'));
+  await sleep(1400);
+  const st = await page.evaluate(() => ({
+    wrap: document.getElementById('canvas-wrap').classList.contains('mermaid-renderer'),
+    svg: !!document.querySelector('#c4-mermaid svg'),
+    nodes: document.querySelectorAll('#canvas-mirror .mirror-node').length,
+    zones: [...document.querySelectorAll('#canvas-mirror .mirror-zone')].map((z) => z.textContent),
+  }));
+  check('R16 the C4 view renders as a Mermaid diagram', st.wrap && st.svg && st.nodes >= 4, JSON.stringify(st));
+  check('R16 the a11y mirror lists the C4 zones', st.zones.length === 2, JSON.stringify(st.zones));
+
+  // R16: the diagram fits the window width by default and zooms on demand
+  const fit0 = await page.evaluate(() => (document.querySelector('#c4-mermaid svg') || {}).style.width);
+  check('R16 the diagram fits the window width by default', fit0 === '100%', String(fit0));
+  await page.click('#c4-zoom-in');
+  await sleep(200);
+  const z1 = await page.evaluate(() => ({ val: document.getElementById('c4-zoom-val').textContent,
+    w: (document.querySelector('#c4-mermaid svg') || {}).style.width }));
+  check('R16 zoom-in scales the diagram', z1.val !== '100%' && z1.w === '125%', JSON.stringify(z1));
+  await page.click('#c4-zoom-fit');
+  await sleep(150);
+  const zf = await page.evaluate(() => (document.querySelector('#c4-mermaid svg') || {}).style.width);
+  check('R16 fit restores the window width', zf === '100%', String(zf));
+  await page.close();
+}
+
+async function runMermaidC4Layout(browser) {
+  // R16.1: a wide model must render as a diagram that fits the window width and
+  // scrolls vertically at 100% (LR, not one mega-wide TB row), and an edge to an
+  // element outside the view must not materialise as a raw-key ghost node.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const nodes = [{ id: 'sys://w', type: 'System', name: 'Wide', parent: null, evidence: ['a'] }];
+  const edges = [];
+  for (let i = 0; i < 24; i++) {
+    nodes.push({ id: `container://w/c${i}`, type: 'Container', name: `Container ${i}`, parent: 'sys://w',
+                 group: 'Services', evidence: ['a'] });
+  }
+  // a component chain inside c0: LR would draw it as one mega-wide row (a strip)
+  for (let i = 0; i < 8; i++) {
+    nodes.push({ id: `component://w/c0/p${i}`, type: 'Component', name: `Part ${i}`, parent: 'container://w/c0',
+                 group: 'Parts', evidence: ['a'] });
+    if (i) edges.push({ source: `component://w/c0/p${i - 1}`, target: `component://w/c0/p${i}`, type: 'depends_on' });
+  }
+  nodes.push({ id: 'component://w/hidden', type: 'Component', name: 'Hidden Component', parent: 'container://w/c0', evidence: ['a'] });
+  nodes.push({ id: 'external://w/ext', type: 'ExternalSystem', name: 'Ext', parent: null, evidence: ['a'] });
+  edges.push({ source: 'external://w/ext', target: 'container://w/c0', type: 'calls' });
+  edges.push({ source: 'container://w/c0', target: 'component://w/hidden', type: 'depends_on' });
+  edges.push({ source: 'container://w/c3', target: 'container://w/c7', type: 'depends_on' });
+  await fetch(`${BASE}/api/models/mermaidc4layout`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: { nodes, edges } }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'mermaidc4layout');
+  await sleep(400);
+  await page.evaluate(() => window.__c4.setView('container:sys://w'));
+  await sleep(1400);
+
+  const st = await page.evaluate(() => {
+    const host = document.getElementById('c4-mermaid');
+    const svg = host.querySelector('svg');
+    const out = { src: host.dataset.mermaid || '', svg: !!svg };
+    if (svg) {
+      const box = host.getBoundingClientRect();
+      const r = svg.getBoundingClientRect();
+      out.hostW = Math.round(box.width); out.hostH = Math.round(box.height);
+      out.scrollW = host.scrollWidth; out.scrollH = host.scrollHeight;
+      out.svgW = Math.round(r.width); out.svgH = Math.round(r.height);
+      out.text = svg.textContent || '';
+      out.labels = [...svg.querySelectorAll('text, .nodeLabel, .label')].map((e) => (e.textContent || '').trim()).filter(Boolean);
+    }
+    return out;
+  });
+  check('R16.1 the fixture renders as a Mermaid diagram', st.svg, JSON.stringify({ svg: st.svg }));
+  check('R16.1 elements outside the view are not declared', !st.src.includes('component___w_hidden'), st.src.slice(0, 100));
+  check('R16.1 no raw-key ghost labels in the diagram', !/n[a-z]+___/.test(st.text),
+    (st.labels || []).join(' | ').slice(0, 160));
+  check('R16.1 a wide model scrolls vertically at 100%', st.scrollH > st.hostH + 2,
+    JSON.stringify({ scrollH: st.scrollH, hostH: st.hostH }));
+  check('R16.1 the diagram fits the window width (no sideways scroll)', st.scrollW <= st.hostW + 2,
+    JSON.stringify({ scrollW: st.scrollW, hostW: st.hostW }));
+
+  // R16.1: Ctrl+wheel zooms the diagram (the mouse path, not just the buttons)
+  await page.hover('#c4-mermaid');
+  await page.evaluate(() => {
+    const el = document.getElementById('c4-mermaid');
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, ctrlKey: true, bubbles: true, cancelable: true }));
+  });
+  await sleep(150);
+  const zw = await page.evaluate(() => document.getElementById('c4-zoom-val').textContent);
+  check('R16.1 Ctrl+wheel zooms the diagram', zw !== '100%', zw);
+
+  // R16.2: a component *chain* would be one mega-wide row in LR; the renderer must
+  // fall back to TB so it still fits the width and scrolls vertically.
+  await page.click('#c4-zoom-fit');
+  await page.evaluate(() => window.__c4.setView('component:container://w/c0'));
+  await sleep(1600);
+  const st2 = await page.evaluate(() => {
+    const host = document.getElementById('c4-mermaid');
+    const svg = host.querySelector('svg');
+    return { svg: !!svg, src: host.dataset.mermaid || '', scrollH: host.scrollHeight,
+      hostH: host.clientHeight, scrollW: host.scrollWidth, hostW: host.clientWidth,
+      text: svg ? svg.textContent : '' };
+  });
+  check('R16.2 a component chain falls back to a portrait layout', st2.svg && st2.scrollH > st2.hostH + 2,
+    JSON.stringify({ scrollH: st2.scrollH, hostH: st2.hostH, tb: /^flowchart TB/.test(st2.src) }));
+  check('R16.2 the fallback still fits the window width', st2.scrollW <= st2.hostW + 2,
+    JSON.stringify({ scrollW: st2.scrollW, hostW: st2.hostW }));
+  check('R16.2 no raw-key ghost labels after the fallback', !/n[a-z]+___/.test(st2.text), st2.text.slice(0, 80));
   await page.close();
 }
 
@@ -3555,14 +3723,13 @@ async function runCanvasRenderer(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=canvas`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
   await openSidebar(page);
   await loadModel(page, 'c4canvas');
   await sleep(400);
 
   const has = await page.evaluate(() => !!document.getElementById('renderer-toggle') && !!window.C4Canvas);
-  await page.click('#renderer-toggle');
   await sleep(500);
   const on = await page.evaluate(() => ({
     wrap: document.getElementById('canvas-wrap').classList.contains('canvas-renderer'),
@@ -3576,8 +3743,12 @@ async function runCanvasRenderer(browser) {
 
   const box = await page.$eval('#canvas2d', (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
 
-  // V2a: drag a card (position saved)
-  const firstId = await page.evaluate(() => document.querySelector('#canvas-mirror .mirror-node')?.dataset.id || '');
+  // V2a: drag a card (position saved). With grouping the System/Container are
+  // boundary boxes, so the draggable card is the leaf component.
+  const firstId = await page.evaluate(() => {
+    const ids = [...document.querySelectorAll('#canvas-mirror .mirror-node')].map((n) => n.dataset.id);
+    return ids.find((id) => id === 'component://c4/app') || ids[ids.length - 1] || '';
+  });
   const before = await page.evaluate((id) => window.C4Canvas.layout()[id], firstId);
   const pt = await page.evaluate((id) => window.C4Canvas.hitTest(id), firstId);
   if (pt) {
@@ -3693,6 +3864,105 @@ async function runCanvasRenderer(browser) {
     fit.drawn === fit.nodes && fit.nodes >= 200 && zoomed.drawn < zoomed.nodes && lodState.lod !== 'full',
     JSON.stringify({ fit, zoomed, lod: lodState.lod }));
 
+  // R15: Structurizr-style views — one C4 level per diagram (scope boundary
+  // around its level + connected externals), with drill-down between views.
+  const hv = { nodes: [
+    { id: 'sys://r', type: 'System', name: 'R', parent: null, evidence: ['a'] },
+    { id: 'container://r/a', type: 'Container', name: 'A', parent: 'sys://r', evidence: ['a'] },
+    { id: 'container://r/b', type: 'Container', name: 'B', parent: 'sys://r', evidence: ['a'] },
+    { id: 'component://r/a.x', type: 'Component', name: 'x', parent: 'container://r/a', evidence: ['a'] },
+    { id: 'component://r/a.y', type: 'Component', name: 'y', parent: 'container://r/a', evidence: ['a'] },
+    { id: 'component://r/b.z', type: 'Component', name: 'z', parent: 'container://r/b', evidence: ['a'] },
+    { id: 'external://r/ext', type: 'ExternalSystem', name: 'Ext', parent: null, evidence: ['a'] },
+    { id: 'actor://r/user', type: 'Actor', name: 'User', parent: null, evidence: ['a'] },
+  ], edges: [
+    { source: 'external://r/ext', target: 'container://r/a', type: 'calls' },
+    { source: 'actor://r/user', target: 'container://r/b', type: 'calls' },
+    { source: 'container://r/a', target: 'container://r/b', type: 'calls' },
+    { source: 'component://r/a.x', target: 'component://r/a.y', type: 'depends_on' },
+  ] };
+  const hvSaved = await fetch(`${BASE}/api/models/r15`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: hv }) });
+  check('R15 view fixture model saved', hvSaved.ok, `put=${hvSaved.status}`);
+  await loadModel(page, 'r15');
+  await sleep(400);
+
+  const viewKeys = await page.evaluate(() => window.__c4.views().map((v) => v.key));
+  check('R15 a view per scope, Structurizr-style (context/container/component)',
+    viewKeys.includes('landscape') && viewKeys.includes('context:sys://r')
+    && viewKeys.includes('container:sys://r') && viewKeys.includes('component:container://r/a')
+    && viewKeys.includes('component:container://r/b'), JSON.stringify(viewKeys));
+
+  await page.evaluate(() => window.__c4.setView('container:sys://r'));
+  await sleep(300);
+  const cv = await page.evaluate(() => window.__c4.view());
+  check('R15 a container view = the scope containers + connected externals',
+    cv.type === 'container' && cv.nodes.includes('container://r/a') && cv.nodes.includes('container://r/b')
+    && cv.nodes.includes('external://r/ext') && !cv.nodes.includes('component://r/a.x'),
+    JSON.stringify(cv.nodes));
+  const gbox = await page.evaluate(() => window.__c4.groups());
+  check('R15 the scope is drawn as a boundary around its own level',
+    gbox.some((g) => g.id === 'sys://r' && g.members.includes('container://r/a')
+      && !g.members.includes('external://r/ext')), JSON.stringify(gbox));
+  const mbR = await page.evaluate(() => document.querySelectorAll('#canvas-mirror .mirror-boundary').length);
+  check('R15 the a11y mirror lists the scope boundary', mbR >= 1, String(mbR));
+
+  await page.evaluate(() => window.__c4.drill('container://r/a'));
+  await sleep(300);
+  const drv = await page.evaluate(() => window.__c4.view());
+  check('R15 drilling descends to the component view of that container',
+    drv.type === 'component' && drv.nodes.includes('component://r/a.x') && drv.nodes.includes('component://r/a.y')
+    && !drv.nodes.includes('component://r/b.z'), JSON.stringify(drv.nodes));
+  await page.evaluate(() => window.__c4.up());
+  await sleep(200);
+  const upv = await page.evaluate(() => window.__c4.view());
+  check('R15 "up" returns to the parent (container) view', upv.type === 'container', String(upv.type));
+  await page.evaluate(() => window.__c4.setView(''));
+  await sleep(200);
+
+  // R15 auto: a big model opens a readable single-level view, not a heap.
+  const bigv = { nodes: [
+    { id: 'sys://bv', type: 'System', name: 'BV', parent: null, evidence: ['a'] },
+    { id: 'container://bv/c', type: 'Container', name: 'c', parent: 'sys://bv', evidence: ['a'] }], edges: [] };
+  for (let i = 0; i < 350; i++) {
+    bigv.nodes.push({ id: `component://bv/c.${i}`, type: 'Component', name: `x${i}`, parent: 'container://bv/c', evidence: ['a'] });
+  }
+  const bigvSaved = await fetch(`${BASE}/api/models/bigv`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: bigv }) });
+  check('R15 large-model fixture saved', bigvSaved.ok, `put=${bigvSaved.status}`);
+  await loadModel(page, 'bigv');
+  await sleep(600);
+  const av = await page.evaluate(() => window.__c4.view());
+  check('R15 a big model opens one C4 level (not a heap)',
+    av.type === 'container' && av.nodes.length <= 3, JSON.stringify({ type: av.type, nodes: av.nodes.length }));
+  await page.evaluate(() => window.__c4.setView(''));
+  await sleep(200);
+
+  // R15: C4 zones (groups) — elements carrying a `group` are drawn as labelled zones
+  const zv = { nodes: [
+    { id: 'sys://z', type: 'System', name: 'Z', parent: null, evidence: ['a'] },
+    { id: 'container://z/cp', type: 'Container', name: 'CP', parent: 'sys://z', group: 'Control plane', evidence: ['a'] },
+    { id: 'container://z/orch', type: 'Container', name: 'Orch', parent: 'sys://z', group: 'Control plane', evidence: ['a'] },
+    { id: 'container://z/sb', type: 'Container', name: 'SB', parent: 'sys://z', group: 'Sandbox', evidence: ['a'] },
+    { id: 'container://z/sb2', type: 'Container', name: 'SB2', parent: 'sys://z', group: 'Sandbox', evidence: ['a'] },
+  ], edges: [{ source: 'container://z/cp', target: 'container://z/sb', type: 'depends_on' }] };
+  const zvSaved = await fetch(`${BASE}/api/models/zones`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: zv }) });
+  check('R15 zones fixture saved', zvSaved.ok, `put=${zvSaved.status}`);
+  await loadModel(page, 'zones');
+  await sleep(300);
+  await page.evaluate(() => window.__c4.setView('container:sys://z'));
+  await sleep(400);
+  const zz = await page.evaluate(() => (window.__c4.groups() || []).filter((g) => String(g.id).startsWith('zone:')));
+  check('R15 C4 zones: same-group elements are drawn as labelled zone boxes',
+    zz.length === 2 && zz.every((g) => g.members.length === 2)
+    && zz.map((g) => g.label).sort().join('|') === 'Control plane|Sandbox',
+    JSON.stringify(zz.map((g) => g.label + '=' + g.members.length)));
+  const zmirror = await page.evaluate(() => document.querySelectorAll('#canvas-mirror .mirror-zone').length);
+  check('R15 the a11y mirror lists the zones', zmirror === 2, String(zmirror));
+  await page.evaluate(() => window.__c4.setView(''));
+  await sleep(150);
+
   await page.click('#renderer-toggle');
   await sleep(300);
   const off = await page.evaluate(() => document.getElementById('canvas-wrap').classList.contains('canvas-renderer'));
@@ -3711,7 +3981,7 @@ async function runLive(browser) {
   await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
   page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
   await page.setViewport({ width: 1680, height: 1000 });
-  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
   // wait until the app has initialized (agent list populated)
   await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
   await openSidebar(page);
@@ -3815,6 +4085,8 @@ async function runLive(browser) {
     await runAgentToolsUi(browser);
     await runProjectManage(browser);
     await runSetupContext(browser);
+    await runMermaidC4(browser);
+    await runMermaidC4Layout(browser);
     await runCanvasRenderer(browser);
     await runLive(browser);
   } finally {

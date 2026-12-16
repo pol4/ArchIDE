@@ -491,7 +491,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         match_project_del = re.match(r"^/api/projects/([A-Za-z0-9._-]+)$", route)
         if match_project_del:
-            ok = projects.delete_project(match_project_del.group(1))
+            keep = "keep" in (urlparse(self.path).query or "")
+            ok = projects.delete_project(match_project_del.group(1), remove_data=not keep)
             return self._json(200 if ok else 404, {"ok": ok})
         match = _MODEL_SUB_RE.match(route)
         if match and match.group(2) == "layout":

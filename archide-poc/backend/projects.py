@@ -16,6 +16,7 @@ import re
 import time
 
 from . import config as config_mod
+from . import layouts as layouts_mod
 from . import model_store
 
 CHAT_LIMIT = 200
@@ -90,16 +91,42 @@ def get_project(project_id: str) -> dict | None:
     return _read(project_id)
 
 
-def delete_project(project_id: str) -> bool:
-    """Remove a project record (its models are kept — they are separate)."""
+def _records() -> list[dict]:
+    """Project records only (no model migration) — safe inside mutations."""
+    out: list[dict] = []
+    for path in sorted(_dir().glob("*.json")):
+        try:
+            out.append(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, json.JSONDecodeError):
+            continue
+    return out
+
+
+def delete_project(project_id: str, remove_data: bool = True) -> bool:
+    """Remove a project. With ``remove_data`` (default) its owned model, layout and
+    run records go too, so it can no longer re-appear through model migration."""
+    project = _read(project_id)
     path = _path(project_id)
-    if not path.exists():
-        return False
-    try:
-        path.unlink()
-        return True
-    except OSError:
-        return False
+    removed = False
+    if path.exists():
+        try:
+            path.unlink()
+            removed = True
+        except OSError:
+            pass
+    if project and remove_data:
+        model = project.get("model")
+        if model:
+            shared = any(p.get("model") == model for p in _records())
+            if not shared:
+                model_store.delete_model(config_mod.MODELS_DIR, model)
+                layouts_mod.clear(model)
+        from . import runs as runs_mod
+        for item in project.get("runs") or []:
+            run_id = item.get("id") if isinstance(item, dict) else None
+            if run_id:
+                runs_mod.delete_run(run_id)
+    return removed or bool(project)
 
 
 def update_project(project_id: str, patch: dict) -> dict | None:

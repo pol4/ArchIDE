@@ -223,11 +223,18 @@ def coverage_report(graph: dict) -> dict:
     hierarchy.sort(key=lambda item: -item["children"])
 
     all_aspects = list(metamodel_mod.ASPECTS.keys())
+    # H4: how the flat model collapses per C4 level (visible nodes / aggregated edges)
+    try:
+        from . import scope as scope_mod
+        aggregation = scope_mod.aggregation_metrics(graph)
+    except Exception:  # noqa: BLE001 - metrics must never break the report
+        aggregation = {}
     return {
         "nodes": len(nodes),
         "levels": levels,
         "aspects": aspects,
         "hierarchy": hierarchy,
+        "aggregation": aggregation,
         "missing_levels": [name for name, count in levels.items() if not count],
         "missing_aspects": [a for a in all_aspects if not aspects.get(a)],
     }

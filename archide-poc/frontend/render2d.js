@@ -21,6 +21,8 @@
     access:      { w: 150, h: 54, color: "#ef4444", icon: "\u26BF" },
   };
   const STATUS = { live: "#22c55e", future: "#eab308", deprecated: "#f97316", removed: "#9ca3af" };
+  // G2: geometry of the nested C4 cluster layout (boundary boxes + gaps)
+  const GAP = 26, PAD = 16, TITLE = 28, ORIGIN = 60;
 
   function kindOf(type) {
     return (window.C4_KIND && window.C4_KIND[type]) || "component";
@@ -148,9 +150,15 @@
       this.mode = data.mode || this.mode || "view";
       this.tag = data.tag || "";
       this.focus = data.focus || null;
+      this.scope = data.scope || null;   // H3: the drilled-in scope (or null)
+      this.level = data.level || 0;      // H3: the aggregated C4 level (0 = all)
+      this.zones = data.zones || null;   // R15: C4 groups/zones [{label, members}]
       const hidden = new Set(data.hidden || []);
       const positions = data.positions || {};
       this.nodes = (data.nodes || []).filter((n) => !hidden.has(n.id)).map((n) => ({ ...n }));
+      // G2: the *full* graph resolves parents (labels/nesting) even when a parent is
+      // outside the current view (a level view groups children under a hidden parent).
+      this.allNodes = (data.allNodes || data.nodes || []).map((n) => ({ ...n }));
       const keep = new Set(this.nodes.map((n) => n.id));
       this.edges = (data.edges || []).filter((e) => keep.has(e.source) && keep.has(e.target))
         .map((e) => ({ ...e }));
@@ -191,19 +199,162 @@
 
     layout() {
       const out = {};
-      this.nodes.forEach((n) => { out[n.id] = { x: Math.round(n._x), y: Math.round(n._y) }; });
+      this.nodes.forEach((n) => {
+        if (this._groups && this._groups.has(n.id)) return;
+        out[n.id] = { x: Math.round(n._x), y: Math.round(n._y) };
+      });
+      (this._boxes || []).forEach((b) => {
+        out[b.id] = { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) };
+      });
       return out;
     },
 
+    // G2: the boundary boxes of the current view (for the API/tests)
+    boundaries() {
+      return (this._boxes || []).map((b) => {
+        const isZone = String(b.id).startsWith("zone:");
+        const node = isZone ? {} : (this._all.get(b.id) || {});
+        return { id: b.id, type: isZone ? "Group" : (node.type || null),
+                 label: isZone ? (this._labels[b.id] || "group") : (node.name || b.id),
+                 members: (this._kids.get(b.id) || []).slice() };
+      });
+    },
+
+    // G2: nested cluster layout. Children are packed *inside* their parent's C4
+    // boundary box (System ⊃ Container ⊃ Component), like the boundary boxes mermaid
+    // C4 draws — so even one level is organised, not a flat heap.
+    // R15: zones. With a view scope, the *only* boundary is the scope itself (its
+    // level elements sit inside it, externals outside) — exactly Structurizr's
+    // scope-boundary. Without a scope (landscape/custom) we fall back to grouping
+    // every parent (the generic C4 nesting).
+    _computeGroups() {
+      const all = new Map();
+      (this.allNodes || this.nodes).forEach((n) => { if (n && n.id) all.set(n.id, n); });
+      this._all = all;
+      const labels = {};          // synthetic group id -> label (for zones)
+      const kids = new Map();
+      if (this.scope && all.has(this.scope)) {
+        // zones: from the view, else derived from the visible elements' `group`
+        const buckets = new Map();
+        this.nodes.forEach((n) => { if (n.group) { if (!buckets.has(n.group)) buckets.set(n.group, []); buckets.get(n.group).push(n.id); } });
+        const fallbackZones = [...buckets.entries()].map(([label, members]) => ({ label, members }));
+        const zones = (this.zones || fallbackZones).filter((z) => (z.members || []).some((m) => this.byId.has(m)));
+        const grouped = new Set();
+        if (zones.length) {
+          zones.forEach((z, i) => {
+            const zid = "zone:" + i;
+            const members = z.members.filter((m) => this.byId.has(m));
+            if (!members.length) return;
+            kids.set(zid, members);
+            labels[zid] = z.label || "zone";
+            members.forEach((m) => grouped.add(m));
+          });
+          // the scope boundary contains the zones + any child that is not zoned
+          const ungrouped = this.nodes.filter((n) => n.parent === this.scope && !grouped.has(n.id)).map((n) => n.id);
+          kids.set(this.scope, [...[...kids.keys()], ...ungrouped]);
+        } else {
+          const members = this.nodes.filter((n) => n.parent === this.scope).map((n) => n.id);
+          if (members.length) kids.set(this.scope, members);
+        }
+      } else {
+        this.nodes.forEach((n) => {
+          const p = n.parent;
+          if (p && all.has(p)) { if (!kids.has(p)) kids.set(p, []); kids.get(p).push(n.id); }
+        });
+      }
+      const groups = new Set(kids.keys());
+      const parentGroup = new Map();
+      groups.forEach((gid) => {
+        if (String(gid).startsWith("zone:")) { parentGroup.set(gid, this.scope); return; }
+        if (this.scope) { parentGroup.set(gid, null); return; }
+        let a = (all.get(gid) || {}).parent;
+        while (a && !groups.has(a)) a = (all.get(a) || {}).parent;
+        parentGroup.set(gid, a || null);
+      });
+      this._labels = labels;
+      this._kids = kids; this._groups = groups; this._parentGroup = parentGroup;
+    },
+
+    // a deterministic grid: returns the block size, per-column/row extents and the
+    // per-item offsets — reused for measuring and placing a group's children.
+    _grid(items) {
+      const n = Math.max(1, items.length);
+      const cols = Math.max(1, Math.ceil(Math.sqrt(n)));
+      const colW = [], rowH = [];
+      items.forEach((it, i) => {
+        const c = i % cols, r = Math.floor(i / cols);
+        colW[c] = Math.max(colW[c] || 0, it.w); rowH[r] = Math.max(rowH[r] || 0, it.h);
+      });
+      const rows = Math.ceil(n / cols);
+      return {
+        cols, colW, rowH,
+        w: colW.reduce((a, b) => a + b, 0) + GAP * (cols - 1),
+        h: rowH.reduce((a, b) => a + b, 0) + GAP * (rows - 1),
+        xOf: (i) => colW.slice(0, i % cols).reduce((a, b) => a + b, 0) + GAP * (i % cols),
+        yOf: (i) => rowH.slice(0, Math.floor(i / cols)).reduce((a, b) => a + b, 0) + GAP * Math.floor(i / cols),
+      };
+    },
+
+    _measure(id) {
+      if (this._mCache.has(id)) return this._mCache.get(id);
+      let m;
+      if (this._groups.has(id)) {
+        const items = (this._kids.get(id) || []).map((cid) => { const c = this._measure(cid); return { id: cid, w: c.w, h: c.h }; });
+        const g = this._grid(items);
+        m = { w: g.w + PAD * 2, h: g.h + PAD * 2 + TITLE, kind: "group" };
+      } else {
+        const st = KIND_STYLE[kindOf((this._all.get(id) || {}).type)];
+        m = { w: st.w, h: st.h, kind: "card" };
+      }
+      this._mCache.set(id, m);
+      return m;
+    },
+
+    _place(id, x, y) {
+      const m = this._measure(id);
+      if (m.kind === "group") {
+        this._boxes.push({ id, x, y, w: m.w, h: m.h });
+        const members = this._kids.get(id) || [];
+        const g = this._grid(members.map((cid) => { const c = this._measure(cid); return { id: cid, w: c.w, h: c.h }; }));
+        members.forEach((cid, i) => this._place(cid, x + PAD + g.xOf(i), y + PAD + TITLE + g.yOf(i)));
+      } else {
+        const card = this.byId.get(id);
+        if (card) { card._x = x; card._y = y; card._w = m.w; card._h = m.h; }
+      }
+    },
+
     _layout() {
-      const nodes = this.nodes;
-      const cols = Math.max(1, Math.ceil(Math.sqrt(nodes.length)));
-      const gapX = 230, gapY = 150, pad = 60;
-      nodes.forEach((n, i) => {
-        const style = KIND_STYLE[kindOf(n.type)];
-        n._w = style.w; n._h = style.h;
-        n._x = pad + (i % cols) * gapX;
-        n._y = pad + Math.floor(i / cols) * gapY;
+      this._mCache = new Map(); this._boxes = [];
+      this._computeGroups();
+      const grouped = new Set();
+      this._groups.forEach((gid) => (this._kids.get(gid) || []).forEach((c) => grouped.add(c)));
+      const tops = [];
+      this._groups.forEach((gid) => { if (!this._parentGroup.get(gid)) tops.push(gid); });
+      // every visible node that is not inside a boundary is laid out beside it
+      // (external systems/people at a view level).
+      this.nodes.forEach((n) => { if (!grouped.has(n.id) && !this._groups.has(n.id)) tops.push(n.id); });
+      // diagram-style columns (Structurizr-like): people on the left, the scope
+      // boundary in the centre, external systems on the right.
+      const isPerson = (id) => { const n = this._all.get(id); return !!n && (n.type === "Person" || n.type === "Actor" || n.type === "Principal"); };
+      const left = tops.filter((id) => !this._groups.has(id) && isPerson(id));
+      const center = tops.filter((id) => this._groups.has(id));
+      const right = tops.filter((id) => !this._groups.has(id) && !isPerson(id));
+      const col = (ids) => {
+        const items = ids.map((id) => { const m = this._measure(id); return { id, w: m.w, h: m.h }; });
+        return { ids, g: this._grid(items) };
+      };
+      const L = col(left), C = col(center), R = col(right);
+      const midX = ORIGIN + (L.ids.length ? L.g.w + GAP : 0);
+      const rightX = midX + (C.ids.length ? C.g.w + GAP : 0);
+      L.ids.forEach((id, i) => this._place(id, ORIGIN + L.g.xOf(i), ORIGIN + L.g.yOf(i)));
+      C.ids.forEach((id, i) => this._place(id, midX + C.g.xOf(i), ORIGIN + C.g.yOf(i)));
+      R.ids.forEach((id, i) => this._place(id, rightX + R.g.xOf(i), ORIGIN + R.g.yOf(i)));
+      // defensive: a node that nothing reached still gets a card slot
+      this.nodes.forEach((n) => {
+        if (n._x === undefined) {
+          const st = KIND_STYLE[kindOf(n.type)];
+          n._w = st.w; n._h = st.h; n._x = ORIGIN; n._y = ORIGIN;
+        }
       });
     },
 
@@ -236,7 +387,12 @@
       const p = this.toWorld(sx, sy);
       for (let i = this.nodes.length - 1; i >= 0; i--) {
         const n = this.nodes[i];
+        if (this._groups && this._groups.has(n.id)) continue;
         if (p.x >= n._x && p.x <= n._x + n._w && p.y >= n._y && p.y <= n._y + n._h) return n;
+      }
+      const boxes = [...(this._boxes || [])].sort((a, b) => (a.w * a.h) - (b.w * b.h));
+      for (const b of boxes) {
+        if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) return this._all.get(b.id) || null;
       }
       return null;
     },
@@ -244,8 +400,12 @@
     // screen-space centre of a node (used by tests to click precisely)
     hitTest(nodeId) {
       const n = this.byId.get(nodeId);
-      if (!n) return null;
-      return this.toScreen(n._x + n._w / 2, n._y + n._h / 2);
+      if (n && !(this._groups && this._groups.has(nodeId))) {
+        return this.toScreen(n._x + n._w / 2, n._y + n._h / 2);
+      }
+      const b = (this._boxes || []).find((x) => x.id === nodeId);
+      if (b) return this.toScreen(b.x + b.w / 2, b.y + 20);
+      return null;
     },
 
     _lod() {
@@ -267,17 +427,18 @@
         || n._y + n._h < tl.y - m || n._y > br.y + m);
       ctx.translate(this.panX, this.panY);
       ctx.scale(this.zoom, this.zoom);
+      const boxesDrawn = this._drawBoundaries(lod);
       this._drawEdges(lod, vis);
       let drawn = 0;
       this.nodes.forEach((n) => {
-        if (!vis(n)) return;
+        if (!vis(n) || this._groups.has(n.id)) return;  // groups are boundary boxes
         drawn += 1;
         ctx.globalAlpha = this._emphasis && !this._emphasis.has(n.id) ? 0.22 : 1;
         this._drawNode(n, lod);
       });
       ctx.globalAlpha = 1;
       ctx.restore();
-      this._drawn = drawn;
+      this._drawn = drawn + boxesDrawn;
       if (this._connect) {
         const s = this._connect.source;
         const from = this.toScreen(s._x + s._w / 2, s._y + s._h / 2);
@@ -285,6 +446,39 @@
         ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(this._connect.x, this._connect.y); ctx.stroke();
         ctx.setLineDash([]);
       }
+    },
+
+    // G2: draw the boundary boxes (background layer) — a labelled, dashed frame per
+    // group, largest first so nested boxes sit on top of their parents.
+    _drawBoundaries(lod) {
+      const ctx = this.ctx;
+      if (!this._boxes || !this._boxes.length) return 0;
+      const tl = this.toWorld(0, 0), br = this.toWorld(this._w, this._h), m = 80;
+      let drawn = 0;
+      [...this._boxes].sort((a, b) => (b.w * b.h) - (a.w * a.h)).forEach((b) => {
+        if (b.x + b.w < tl.x - m || b.x > br.x + m || b.y + b.h < tl.y - m || b.y > br.y + m) return;
+        drawn += 1;
+        const isZone = String(b.id).startsWith("zone:");
+        const node = isZone ? {} : (this._all.get(b.id) || {});
+        const style = isZone ? { color: "#7b8aa3", icon: "\u25a6" } : KIND_STYLE[kindOf(node.type)];
+        ctx.beginPath();
+        this._roundRect(ctx, b.x, b.y, b.w, b.h, 10);
+        ctx.fillStyle = style.color + (isZone ? "0d" : "12");
+        ctx.fill();
+        ctx.lineWidth = isZone ? 1 : 1.4;
+        ctx.strokeStyle = style.color + (isZone ? "88" : "aa");
+        ctx.setLineDash(isZone ? [2, 3] : [7, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (lod !== "dot") {
+          const label = isZone ? (this._labels[b.id] || "group") : (node.name || b.id);
+          const kind = isZone ? "group" : ((window.C4_KIND_LABEL && window.C4_KIND_LABEL[kindOf(node.type)]) || node.type || "");
+          ctx.fillStyle = style.color;
+          ctx.font = "bold 12px system-ui, sans-serif";
+          ctx.fillText(`${style.icon} ${String(label).slice(0, 30)}${kind ? " · " + kind : ""}`, b.x + 12, b.y + 18);
+        }
+      });
+      return drawn;
     },
 
     _drawEdges(lod, vis) {
@@ -309,8 +503,9 @@
         if (lod === "full" && (e.type || this.mode === "flows")) {
           ctx.fillStyle = "rgba(170,180,200,0.9)";
           ctx.font = "10px ui-monospace, monospace";
-          const label = this.mode === "flows" ? `${e._flow}. ${e.type || ""}`.trim() : e.type;
-          ctx.fillText(String(label), (x1 + x2) / 2 + 4, (y1 + y2) / 2 - 3);
+          const base = this.mode === "flows" ? `${e._flow}. ${e.type || ""}`.trim() : (e.type || "");
+          const label = e.count > 1 ? `${base} ×${e.count}` : base;
+          if (label) ctx.fillText(String(label), (x1 + x2) / 2 + 4, (y1 + y2) / 2 - 3);
         }
       });
     },
@@ -377,10 +572,38 @@
       this.edges.forEach((e) => {
         const li = document.createElement("li");
         li.className = "mirror-edge";
-        li.textContent = `${e.source} -> ${e.target}${e.type ? " (" + e.type + ")" : ""}`;
+        const type = e.type ? " (" + e.type + (e.count > 1 ? " \u00d7" + e.count : "") + ")" : "";
+        li.textContent = `${e.source} -> ${e.target}${type}`;
         ul.appendChild(li);
       });
       this.mirror.appendChild(ul);
+      // G2: expose the C4 boundary boxes (the grouping) for a11y + tests
+      if (this._boxes && this._boxes.length) {
+        const bu = document.createElement("ul");
+        bu.className = "mirror-boundaries";
+        this._boxes.forEach((b) => {
+          const isZone = String(b.id).startsWith("zone:");
+          const node = isZone ? {} : (this._all.get(b.id) || {});
+          const label = isZone ? (this._labels[b.id] || "group") : (node.name || b.id);
+          const li = document.createElement("li");
+          li.className = isZone ? "mirror-boundary mirror-zone" : "mirror-boundary";
+          li.dataset.id = b.id;
+          li.dataset.type = isZone ? "Group" : (node.type || "");
+          li.dataset.members = (this._kids.get(b.id) || []).join(",");
+          li.textContent = `${isZone ? "zone" : "boundary"}: ${isZone ? "" : (node.type || "")} ${label} (${(this._kids.get(b.id) || []).length})`;
+          bu.appendChild(li);
+        });
+        this.mirror.appendChild(bu);
+      }
+      // H3: expose the aggregation context (level / drilled-in scope) for a11y + tests
+      if (this.scope || this.level) {
+        const s = document.createElement("ul");
+        s.className = "mirror-scope";
+        const li = document.createElement("li");
+        li.textContent = this.scope ? `scope: ${this.scope}` : `level: ${this.level}`;
+        s.appendChild(li);
+        this.mirror.appendChild(s);
+      }
       if (this.mode === "dependencies" && this.focus) {
         const inc = this.edges.filter((e) => e.target === this.focus).map((e) => e.source);
         const out = this.edges.filter((e) => e.source === this.focus).map((e) => e.target);
@@ -410,7 +633,9 @@
     state() {
       return { zoom: this.zoom, nodes: this.nodes.length, edges: this.edges.length,
                selected: this.selected, mode: this.mode, emphasis: this.emphasisCount(),
-               drawn: this._drawn || 0, lod: this._lod() };
+               drawn: this._drawn || 0, lod: this._lod(),
+               scope: this.scope || null, level: this.level || 0,
+               boundaries: (this._boxes || []).length };
     },
   };
 

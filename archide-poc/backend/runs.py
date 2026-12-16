@@ -238,6 +238,20 @@ def list_runs(limit: int = 100) -> list[dict]:
     return out[:limit]
 
 
+def delete_run(run_id: str) -> bool:
+    """Remove a persisted run record (its transcript and result)."""
+    if not _ID_RE.match(str(run_id)):
+        return False
+    path = config_mod.RUNS_DIR / f"{run_id}.json"
+    if not path.exists():
+        return False
+    try:
+        path.unlink()
+        return True
+    except OSError:
+        return False
+
+
 def cancel(run_id: str) -> bool:
     run = _runs.get(run_id)
     if not run:

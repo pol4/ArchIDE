@@ -42,6 +42,9 @@ Each NODE has:
   - parent:      id of the containing node, or null for the root System
   - description: one sentence about responsibility
   - evidence:    array of source file paths that justify this node
+  - group:       optional C4 zone (subsystem / trust zone / layer), e.g.
+                 "Control plane"; groups same-level siblings into one visual
+                 boundary. Omit when the element has no meaningful zone.
 
 Each EDGE has:
   - source:      node id
@@ -59,6 +62,9 @@ Each EDGE has:
 3. Every non-root node has a `parent` that exists in `nodes`.
 4. All edge `source`/`target` ids must exist in `nodes`.
 5. Prefer few, meaningful nodes over exhaustive lists. Group by responsibility.
+5b. Set a truthful `group` (C4 zone) on containers/components that belong to a
+   named subsystem / trust zone / layer (e.g. "Control plane", "Sandbox"),
+   inferred from manifests, namespaces or docs; leave it empty when unclear.
 6. External systems, actors, data stores and interfaces are nodes too.
 7. Every node should carry `evidence` (source file paths).
 8. Output ONLY the JSON object. No prose, no markdown fences.
@@ -166,11 +172,15 @@ ASPECT_EXTRA_FIELDS = {
 
 def build_aspect_prompt(repo_name: str, aspect: str, node_types, edge_types, anchors,
                         graph_json: str, max_repairs: int = 3, relevant_sources=None,
-                        retrieval: bool = False) -> str:
+                        retrieval: bool = False, scope: str | None = None) -> str:
     """Prompt for one sequential aspect pass (Ф3.5).
 
     `relevant_sources` (Ф3.6) carries only the files that matter for this aspect,
     so the prompt does not repeat the whole repository on every pass.
+
+    `scope` (H2) is the C4 scope (a node id) the pass works on: with it the pass
+    adds elements only inside that subtree, and `graph_json` is a *bounded*
+    `scope_summary` — never the whole graph.
     """
     type_list = ", ".join(sorted(node_types))
     edge_list = ", ".join(sorted(edge_types)) or "owns, anchored_to"
@@ -178,7 +188,11 @@ def build_aspect_prompt(repo_name: str, aspect: str, node_types, edge_types, anc
     body = ASPECT_PROMPT.format(aspect=aspect, types=type_list, edges=edge_list,
                                 anchors=anchor_list, graph_json=graph_json,
                                 extra=ASPECT_EXTRA_FIELDS.get(aspect, ""))
-    head = f"{body}\n\n{EDGE_RULES}\n## Target repository\nName: {repo_name}\n"
+    scope_line = ""
+    if scope:
+        scope_line = (f"## Scope (C4)\nWork ONLY inside the scope `{scope}`: anchor every new "
+                      f"element to a node of this scope (or its ancestors) and add nothing outside it.\n\n")
+    head = f"{body}\n\n{EDGE_RULES}\n{scope_line}## Target repository\nName: {repo_name}\n"
     if retrieval:
         return (head + "## How to work\n"
                 "The sources are NOT inlined. Inspect them with the tools "

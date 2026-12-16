@@ -103,3 +103,15 @@ def load_model(models_dir, name: str) -> dict | None:
     if not path.exists():
         return None
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def delete_model(models_dir, name: str) -> bool:
+    """Remove a saved model file. Returns True when a file was actually removed."""
+    path = pathlib.Path(models_dir) / f"{_safe_name(name)}.json"
+    if not path.exists():
+        return False
+    try:
+        path.unlink()
+        return True
+    except OSError:
+        return False

@@ -20,6 +20,10 @@ graph LR
   R9 --> R10["R10 UI-редизайн<br/>= текущая версия"]
   R10 --> R11["R11 Внутренний агент (ACI)<br/>= в работе"]
   R11 --> R12["R12 C4 на canvas<br/>= в работе"]
+  R12 --> R13["R13 Иерархия C4<br/>= завершён"]
+  R13 --> R14["R14 Группировка C4<br/>= завершён"]
+  R14 --> R15["R15 Structurizr-виды<br/>= завершён"]
+  R15 --> R16["R16 Mermaid-C4<br/>= в работе (R16.1–R16.2 ✓)"]
 ```
 
 ## Индекс релизов
@@ -37,8 +41,12 @@ graph LR
 | R8 | 2026-11-05/06 | Ф12 | [`r8-platform-farm`](releases/r8-platform-farm/ARCHITECTURE.md) | тенант farm: OIDC, метрики, GitOps |
 | **R9** | 2026-11-07/08 | — | [`r9-visual-example`](releases/r9-visual-example/ARCHITECTURE.md) | **предыдущая версия**: визуал C4 + пример MLScan |
 | **R10** | 2026-11-27/28 | Ф9/UI | [`r10-ui-redesign`](releases/r10-ui-redesign/ARCHITECTURE.md) | **текущая версия**: области работы, консоль, split; проекты Close/Delete |
-| **R11** | 2026-11-30 | Ф3/Ф11 | [`r11-internal-agent`](releases/r11-internal-agent/ARCHITECTURE.md) | **в работе (A1 ✓ A2 ✓ A3 ✓; A4–A6, A7)**: ACI tool-loop + repo-tools + режимы/permissions/бюджет/scripted; сид структуры и роутов; coverage-loop; **retrieval-first** (opt-in); метрики (в т.ч. в `meta` прогона); параллельные subagents |
+| **R11** | 2026-11-30 | Ф3/Ф11 | [`r11-internal-agent`](releases/r11-internal-agent/ARCHITECTURE.md) | **в работе (A1 ✓ A2 ✓ A3 ✓; A4–A6, A7)**: ACI tool-loop + repo-tools + режимы/permissions/бюджет/scripted; сид структуры и роутов; coverage-loop; **retrieval-first** (opt-in; флаг ретрива доходит до сессии — тест `R11 the local session receives the retrieval flag`); метрики (в т.ч. в `meta` прогона); параллельные subagents |
 | **R12** | 2026-12-08 | UI/C4 | [`r12-c4-canvas`](releases/r12-c4-canvas/ARCHITECTURE.md) | **✅ завершён (V1–V4)**: C4 на canvas (карточки/связи, камера, drag/add/connect, детали, режимы, culling/LOD, a11y-зеркало) |
+| **R13** | 2026-12-12 | Ф3/UI | [`r13-hierarchical-aggregation`](releases/r13-hierarchical-aggregation/ARCHITECTURE.md) | **✅ завершён (H1–H4)**: иерархическая агрегация C4 — модель scope (`level/scope_summary/aggregate`), аспект-проходы **по областям** (bounded-промпт, 620k→~5k), рендер уровней + дрилл-даун + агрегация рёбер, метрики сворачивания по уровням; [ADR-0018](adr/ADR-0018-hierarchical-c4-aggregation.md) |
+| **R14** | 2026-12-14 | UI/C4 | [`r14-c4-grouping`](releases/r14-c4-grouping/ARCHITECTURE.md) | **✅ завершён (G1–G4)**: группировка C4 (boundary-рамки по иерархии, cluster layout, auto-уровень); [ADR-0019](adr/ADR-0019-c4-boundary-grouping.md) |
+| **R15** | 2026-12-14 | UI/C4 | [`r15-structurizr-views`](releases/r15-structurizr-views/ARCHITECTURE.md) | **в работе**: визуализация по логике **Structurizr DSL** — представления (один уровень: landscape/context/container/component), scope-рамка + внешние снаружи, дрилл-даун между видами; **canvas — рендер C4 по умолчанию** (живой), **зоны (`group`)** — рамки внутри scope (subsystem/trust-zone/слой), SVG — для нотаций; [ADR-0020](adr/ADR-0020-structurizr-views.md) |
+| **R16** | 2026-12-16 | UI/C4 | [`r16-mermaid-c4`](releases/r16-mermaid-c4/ARCHITECTURE.md) | **в работе (R16.1–R16.2 ✓)**: C4-диаграммы в нотации **Mermaid** (flowchart + subgraph-зоны, как в доках), один основной рендер (`?renderer=mermaid`), зоны/уровни; **R16.1–R16.2**: 100 % = ширина окна + вертикальный скролл, измеряемое направление (`LR`, fallback `TB`), рёбра только между видимыми элементами (нет узлов с сырыми ключами), зум (−/%/+/fit, Ctrl/⌘+колесо); [ADR-0021](adr/ADR-0021-mermaid-c4-rendering.md) |
 
 ## Что в каждом каталоге
 

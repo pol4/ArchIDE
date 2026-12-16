@@ -197,6 +197,14 @@
           <option value="future">current↔future</option>
         </select>
         <input id="c4-tag" class="mini mode-control" type="text" placeholder="tag" title="highlight elements with this tag" />
+        <select id="c4-view" class="mini mode-control" title="Structurizr-style view: one C4 level per diagram (Landscape / Context / Container / Component)"></select>
+        <button id="c4-up" class="mini mode-control" title="up one level (parent view)">↑ up</button>
+        <span id="c4-zoom" class="zoom-controls">
+          <button id="c4-zoom-out" class="mini" title="zoom out">−</button>
+          <span id="c4-zoom-val" class="zoom-val">100%</span>
+          <button id="c4-zoom-in" class="mini" title="zoom in">+</button>
+          <button id="c4-zoom-fit" class="mini" title="fit to width">fit</button>
+        </span>
       </div>
       <div id="lens-bar" class="lens-bar hidden">
         <span id="lens-aspect" class="chip"></span>
@@ -216,6 +224,7 @@
       <div id="canvas-wrap" class="canvas-wrap">
         <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
         <canvas id="canvas2d" class="canvas2d" aria-hidden="true"></canvas>
+        <div id="c4-mermaid" class="c4-mermaid" aria-label="C4 diagram"></div>
         <div id="c4-palette" class="c4-palette" aria-label="add element"></div>
         <div id="canvas-mirror" class="sr-only" aria-hidden="true"></div>
         <div id="empty" class="empty">Run a reconstruction to render the graph.</div>
@@ -593,6 +602,7 @@
     </div>
   </div>
 
+  <script src="/vendor/mermaid.min.js"></script>
   <script src="/app.js"></script>
   <script src="/render2d.js"></script>
 </body>

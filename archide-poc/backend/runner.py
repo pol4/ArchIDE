@@ -116,7 +116,12 @@ def _constraints(ctx_cfg: dict, files: int) -> dict:
 
 def _run_aspect_passes_parallel(agent, repo_path, code_files, graph, ctx_cfg, llm, cfg, run, emit,
                                 max_repairs, output_path):
-    """R11/A4++: run aspect subagents in parallel, merge serially through the gate."""
+    """R11/A4++: run aspect subagents in parallel, merge serially through the gate.
+
+    H2: one subagent per **(aspect, scope)** — each gets a bounded ``scope_summary``,
+    never the whole graph.
+    """
+    from . import scope as scope_mod
     from .aspect_pass import enforce_aspect, graph_summary, select_files
     from .graph_schema import validate_graph
     from .metamodel import ANCHORS, ASPECTS
@@ -126,9 +131,11 @@ def _run_aspect_passes_parallel(agent, repo_path, code_files, graph, ctx_cfg, ll
     skip_existing = bool(ctx_cfg.get("aspect_skip_existing", True))
     skip_min = int(ctx_cfg.get("aspect_skip_min", 1) or 1)
     workers = int(ctx_cfg.get("aspect_workers", 4) or 4)
+    scope_max = int(ctx_cfg.get("aspect_scope_max", 40) or 40)
+    scope_chars = int(ctx_cfg.get("aspect_scope_chars", 40000) or 40000)
 
-    aspects: list[str] = []
-    prompts: dict[str, str] = {}
+    prompts: dict[str, str] = {}       # key "<aspect>|<scope>" -> prompt
+    aspect_of: dict[str, str] = {}     # key -> aspect
     for aspect in ctx_cfg.get("aspect_list") or []:
         spec = ASPECTS.get(aspect)
         if not spec:
@@ -139,20 +146,31 @@ def _run_aspect_passes_parallel(agent, repo_path, code_files, graph, ctx_cfg, ll
             emit("status", f"aspect `{aspect}`: already covered ({existing} element(s)), skipped")
             continue
         anchors = {t: sorted(ANCHORS.get(t) or []) for t in spec["node_types"] if ANCHORS.get(t)}
+        anchor_kinds: set = set()
+        for _t in spec["node_types"]:
+            anchor_kinds |= set(ANCHORS.get(_t) or ())
+        keep_types = set(spec["node_types"]) | anchor_kinds | {"System", "Container", "Component", "Module"}
         relevant = select_files(aspect, code_files, int(ctx_cfg.get("max_chars", 400000) or 400000))
-        prompts[aspect] = build_aspect_prompt(repo_path.name, aspect, spec["node_types"],
-                                              spec.get("edge_types") or [], anchors,
-                                              graph_summary(graph, aspect, ASPECTS), max_repairs,
-                                              relevant_sources=relevant)
-        aspects.append(aspect)
+        scopes = scope_mod.aspect_scopes(graph.get("nodes") or [], spec, max_scopes=scope_max) or [None]
+        for sc in scopes:
+            scope_id = sc["id"] if sc else None
+            summary = (scope_mod.scope_summary(graph, scope_id, max_chars=scope_chars, keep_types=keep_types)
+                       if scope_id else graph_summary(graph, aspect, ASPECTS))
+            key = f"{aspect}|{scope_id or ''}"
+            prompts[key] = build_aspect_prompt(repo_path.name, aspect, spec["node_types"],
+                                               spec.get("edge_types") or [], anchors, summary, max_repairs,
+                                               relevant_sources=relevant,
+                                               retrieval=bool(llm.get("retrieval")), scope=scope_id)
+            aspect_of[key] = aspect
 
-    def run_one(aspect: str):
+    def run_one(key: str):
+        aspect = aspect_of[key]
         emit("status", f"aspect pass `{aspect}`: reconstructing (parallel)…")
         sub = LocalSession(agent, repo_path.name, code_files, cfg, run, emit)
         try:
             candidate, _meta = _run_pass(agent, f"aspect:{aspect}", repo_path.name, code_files,
                                          _constraints(ctx_cfg, len(code_files)), max_repairs, None,
-                                         llm, "local", cfg, run, emit, prompt=prompts[aspect], session=sub)
+                                         llm, "local", cfg, run, emit, prompt=prompts[key], session=sub)
             return candidate
         finally:
             try:
@@ -160,7 +178,8 @@ def _run_aspect_passes_parallel(agent, repo_path, code_files, graph, ctx_cfg, ll
             except Exception:  # noqa: BLE001 - closing is best-effort
                 pass
 
-    def merge(current, aspect, candidate):
+    def merge(current, key, candidate):
+        aspect = aspect_of[key]
         merged, report = enforce_aspect(current, candidate, aspect, ASPECTS, max_nodes=max_nodes)
         if not validate_graph(merged)["ok"]:
             emit("error", f"aspect pass `{aspect}` rejected (invalid graph)")
@@ -169,13 +188,14 @@ def _run_aspect_passes_parallel(agent, repo_path, code_files, graph, ctx_cfg, ll
                        f"+{len(report['added_edges'])} edges")
         return merged, report
 
-    graph, _reports = run_aspects_parallel(graph, aspects, run_one, merge, max_workers=workers, on_event=emit)
+    graph, _reports = run_aspects_parallel(graph, list(prompts), run_one, merge, max_workers=workers, on_event=emit)
     return graph
 
 
 def _run_aspect_passes(agent, repo_path, code_files, graph, ctx_cfg, llm, runner, cfg, run, emit,
                        max_repairs, output_path, session=None):
     """Reconstruct each remaining aspect as its own small, checked step (Ф3.5)."""
+    from . import scope as scope_mod
     from .aspect_pass import enforce_aspect, graph_summary, select_files
     from .graph_schema import validate_graph
     from .metamodel import ANCHORS, ASPECTS
@@ -187,6 +207,8 @@ def _run_aspect_passes(agent, repo_path, code_files, graph, ctx_cfg, llm, runner
 
     max_nodes = int(ctx_cfg.get("aspect_max_nodes", 0) or 0)
     skip_existing = bool(ctx_cfg.get("aspect_skip_existing", True))
+    scope_max = int(ctx_cfg.get("aspect_scope_max", 40) or 40)
+    scope_chars = int(ctx_cfg.get("aspect_scope_chars", 40000) or 40000)
     for aspect in ctx_cfg.get("aspect_list") or []:
         spec = ASPECTS.get(aspect)
         if not spec:
@@ -199,40 +221,59 @@ def _run_aspect_passes(agent, repo_path, code_files, graph, ctx_cfg, llm, runner
             continue
         emit("status", f"aspect pass `{aspect}`: reconstructing…")
         anchors = {t: sorted(ANCHORS.get(t) or []) for t in spec["node_types"] if ANCHORS.get(t)}
-        # Ф3.6: hand the pass only the relevant sources and the relevant part of
-        # the graph (its own elements + the kinds it may anchor to)
+        # Ф3.6: hand the pass only the relevant sources
         relevant = select_files(aspect, code_files, int(ctx_cfg.get("max_chars", 400000) or 400000))
         emit("status", f"aspect `{aspect}`: {len(relevant)} relevant source file(s) selected")
-        if session is not None and hasattr(session, "reset_keep_base"):
-            session.reset_keep_base()   # R11: bound the conversation per pass
-        prompt = build_aspect_prompt(repo_path.name, aspect, spec["node_types"],
-                                     spec.get("edge_types") or [], anchors,
-                                     graph_summary(graph, aspect, ASPECTS), max_repairs,
-                                     relevant_sources=relevant, retrieval=bool(llm.get("retrieval")))
-        try:
-            candidate, _meta = _run_pass(
-                agent, f"aspect:{aspect}", repo_path.name, code_files,
-                _constraints(ctx_cfg, len(code_files)), max_repairs, None, llm, runner, cfg, run, emit,
-                prompt=prompt, session=session,
-            )
-        except Exception as exc:  # noqa: BLE001 - a failed aspect must not kill the run
-            emit("error", f"aspect pass `{aspect}` failed: {exc}")
-            continue
-        merged, report = enforce_aspect(graph, candidate, aspect, ASPECTS, max_nodes=max_nodes)
-        validation = validate_graph(merged)
-        if not validation["ok"]:
-            emit("error", f"aspect pass `{aspect}` rejected (invalid graph): "
-                          + "; ".join(validation["errors"][:4]))
-            continue
-        graph = merged
-        emit("status", f"aspect `{aspect}`: +{len(report['added_nodes'])} nodes, "
-                       f"+{len(report['added_edges'])} edges")
-        if report["skipped"]:
-            emit("error", f"aspect `{aspect}` skipped {len(report['skipped'])} element(s): "
-                          + "; ".join(report["skipped"][:4]))
-        if report.get("capped"):
-            emit("error", f"aspect `{aspect}`: {len(report['capped'])} element(s) dropped by the "
-                          f"growth cap ({max_nodes})")
+        # H2: run the pass per C4 scope over a *bounded* scope summary, never over
+        # the whole graph (that is what blew the context budget on large repos).
+        scopes = scope_mod.aspect_scopes(graph.get("nodes") or [], spec, max_scopes=scope_max)
+        if not scopes:
+            scopes = [None]   # no C4 scope found: fall back to a single bounded pass
+        # what one scope may show: the aspect's own types + the kinds it anchors to
+        anchor_kinds: set = set()
+        for _t in spec["node_types"]:
+            anchor_kinds |= set(ANCHORS.get(_t) or ())
+        keep_types = set(spec["node_types"]) | anchor_kinds | {"System", "Container", "Component", "Module"}
+        emit("status", f"aspect `{aspect}`: {len(scopes)} scope(s)")
+        added_nodes = added_edges = 0
+        for scope_node in scopes:
+            if session is not None and hasattr(session, "reset_keep_base"):
+                session.reset_keep_base()   # R11: bound the conversation per pass
+            if scope_node is None:
+                summary, scope_id = graph_summary(graph, aspect, ASPECTS), None
+            else:
+                summary = scope_mod.scope_summary(graph, scope_node["id"], max_chars=scope_chars,
+                                                  keep_types=keep_types)
+                scope_id = scope_node["id"]
+            prompt = build_aspect_prompt(repo_path.name, aspect, spec["node_types"],
+                                         spec.get("edge_types") or [], anchors,
+                                         summary, max_repairs, relevant_sources=relevant,
+                                         retrieval=bool(llm.get("retrieval")), scope=scope_id)
+            try:
+                candidate, _meta = _run_pass(
+                    agent, f"aspect:{aspect}", repo_path.name, code_files,
+                    _constraints(ctx_cfg, len(code_files)), max_repairs, None, llm, runner, cfg, run, emit,
+                    prompt=prompt, session=session,
+                )
+            except Exception as exc:  # noqa: BLE001 - a failed aspect must not kill the run
+                emit("error", f"aspect pass `{aspect}` failed: {exc}")
+                continue
+            merged, report = enforce_aspect(graph, candidate, aspect, ASPECTS, max_nodes=max_nodes)
+            validation = validate_graph(merged)
+            if not validation["ok"]:
+                emit("error", f"aspect pass `{aspect}` rejected (invalid graph): "
+                              + "; ".join(validation["errors"][:4]))
+                continue
+            graph = merged
+            added_nodes += len(report["added_nodes"])
+            added_edges += len(report["added_edges"])
+            if report["skipped"]:
+                emit("error", f"aspect `{aspect}` skipped {len(report['skipped'])} element(s): "
+                              + "; ".join(report["skipped"][:4]))
+            if report.get("capped"):
+                emit("error", f"aspect `{aspect}`: {len(report['capped'])} element(s) dropped by the "
+                              f"growth cap ({max_nodes})")
+        emit("status", f"aspect `{aspect}`: +{added_nodes} nodes, +{added_edges} edges")
     return graph
 
 
@@ -333,6 +374,18 @@ def _run_pass(agent, source, repo_name, files, constraints, max_repairs, output_
     return _run_docker(agent, prompt, constraints, repo_name, files, cfg, run, emit)
 
 
+def _mirror_session_flags(cfg: dict, llm: dict) -> None:
+    """Mirror the session-relevant flags from ``llm`` onto ``cfg['llm']``.
+
+    ``LocalSession``/``DockerSession`` rebuild their own ``llm`` from ``cfg`` (see
+    ``_open_session``), so a flag set only on the runner-side ``llm`` would be
+    silently ignored by the session. Copy the flags that select its behaviour.
+    """
+    cfg.setdefault("llm", {})
+    cfg["llm"]["allowed_tools"] = llm["allowed_tools"]
+    cfg["llm"]["retrieval"] = llm["retrieval"]
+
+
 def reconstruct(repo: str, agent_id: str, cfg: dict, run=None, options: dict | None = None) -> tuple[dict, dict]:
     raw_emit = run.add_event if run else (lambda *_a: None)
     metrics_holder = {"text": None}
@@ -371,6 +424,7 @@ def reconstruct(repo: str, agent_id: str, cfg: dict, run=None, options: dict | N
         llm["allowed_tools"] = mode_tools(mode)
         # R11/A7: retrieval-first — send a repo map and let the agent read on demand
         llm["retrieval"] = bool(ctx_cfg.get("agent_retrieval"))
+        _mirror_session_flags(cfg, llm)
         emit("status", f"agent mode: {mode}")
 
         # ---- pass 1: reconstruct from source code (or design from documents)
