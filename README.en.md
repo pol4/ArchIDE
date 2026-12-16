@@ -86,10 +86,36 @@ validation, debugging and tooling.
 
 In depth: starting concept — [`docs/releases/r0-prototype/STARTING_CONCEPT.md`](docs/releases/r0-prototype/STARTING_CONCEPT.md) · releases from prototype to current — [`docs/RELEASES.md`](docs/RELEASES.md) · architecture decisions — [`docs/adr/`](docs/adr/README.md).
 
+## Screenshots
+
+End-to-end scenario: login → configure (model, limits) → new project → reconstruct
+MLScan → agent events → the C4 model in Mermaid and on the canvas with level switching.
+
+**System setup — model and limits** (agent, LLM model, mode, runner, context limits):
+
+![Setup: model and limits](docs/screenshots/01-setup.png)
+
+**Agent events during reconstruction** — the live feed (collect → seed → agent → validation → coverage → model saved):
+
+![Agent events](docs/screenshots/02-events.png)
+
+**The C4 model in Mermaid** (server-side MLScan model, zones + containers):
+
+![C4 in Mermaid (light)](docs/screenshots/03-c4-mermaid-light.png)
+
+**C4 on the interactive canvas** (dark theme) — 24 containers + external systems/actors:
+
+![C4 canvas (dark)](docs/screenshots/04-c4-canvas-dark.png)
+
+**C4 levels** — Landscape → Container → Component, each level a different diagram:
+
+![Container (L2)](docs/screenshots/05-c4-levels.png)
+
 ## Documentation
 
 | Document | What it covers |
 |---|---|
+| [`docs/PROJECT_OVERVIEW.md`](docs/PROJECT_OVERVIEW.md) | **project overview**: idea, approach, architecture, results with screenshots, difficulties, next steps (Russian) |
 | [`docs/RELEASES.md`](docs/RELEASES.md) | **releases (index)**: R0 → current (R16) and next steps |
 | [`docs/releases/`](docs/releases/r16-mermaid-c4/ARCHITECTURE.md) | **per-release directory**: `ARCHITECTURE.md`, `IMPLEMENTATION.md`, `NOTES.md` (R0…R16) |
 | [`docs/releases/r0-prototype/STARTING_CONCEPT.md`](docs/releases/r0-prototype/STARTING_CONCEPT.md) | **starting concept (R0)**: the original idea |
@@ -131,6 +157,19 @@ Implemented in `archide-poc/`:
 
 Not implemented yet (see [`docs/RELEASES.md`](docs/RELEASES.md) and the ADRs): parts
 flagged as unfinished in the releases.
+
+## Two deployment versions
+
+The same code (`archide-poc/`) gives two versions — only the launch parameters differ:
+
+- **Local station** — a single all-in-one Docker container (server + UI + in-process agent),
+  `docker compose`, state on the `/data` volume.
+- **Corporate** — the same image as a **platform tenant** (`farm`): GitOps/ArgoCD, digest
+  images (Harbor + BuildKit), **Keycloak (OIDC)** login, **dedicated LLM inference by token**
+  (key from Vault), a PVC for state.
+
+Details — [`docs/PROJECT_OVERVIEW.md`](docs/PROJECT_OVERVIEW.md) ("Corporate version") and
+[`deploy/README.md`](deploy/README.md).
 
 ## Quick start
 

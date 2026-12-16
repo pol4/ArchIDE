@@ -82,10 +82,36 @@ ArchIDE проверяет её непротиворечивость, а код�
 
 Подробно: стартовая концепция — [`docs/releases/r0-prototype/STARTING_CONCEPT.md`](docs/releases/r0-prototype/STARTING_CONCEPT.md) · релизы от прототипа до текущей версии — [`docs/RELEASES.md`](docs/RELEASES.md) · архитектурные решения — [`docs/adr/`](docs/adr/README.md).
 
+## Демонстрация (скриншоты)
+
+Сквозной сценарий: вход → настройка (модель, лимиты) → новый проект → реконструкция
+MLScan → события агента → C4-модель в Mermaid и на канвасе с переключением уровней.
+
+**Настройка системы — модель и лимиты** (агент, LLM-модель, режим, раннер, лимиты контекста):
+
+![Setup: модель и лимиты](docs/screenshots/01-setup.png)
+
+**События агента в ходе реконструкции** — живая лента (collect → seed → agent → validation → coverage → model saved):
+
+![События агента при реконструкции](docs/screenshots/02-events.png)
+
+**C4-модель в нотации Mermaid** (серверная модель MLScan, зоны + контейнеры):
+
+![C4 в Mermaid (light)](docs/screenshots/03-c4-mermaid-light.png)
+
+**C4 на интерактивном канвасе** (тёмная тема) — 24 контейнера + внешние системы/акторы:
+
+![C4-канвас (dark)](docs/screenshots/04-c4-canvas-dark.png)
+
+**Уровни C4** — Landscape → Container → Component: на каждом уровне своя схема:
+
+![Уровень Container (L2)](docs/screenshots/05-c4-levels.png)
+
 ## Документация
 
 | Документ | О чём |
 |---|---|
+| [`docs/PROJECT_OVERVIEW.md`](docs/PROJECT_OVERVIEW.md) | **обзор проекта**: суть, подход, идеи архитектуры, результаты со скриншотами, сложности и следующие шаги |
 | [`docs/RELEASES.md`](docs/RELEASES.md) | **релизы (индекс)**: от прототипа (R0) → текущей версии (R16) и ближайших шагов |
 | [`docs/releases/`](docs/releases/r16-mermaid-c4/ARCHITECTURE.md) | **каталог на релиз**: `ARCHITECTURE.md`, `IMPLEMENTATION.md`, `NOTES.md` (R0…R16) |
 | [`docs/releases/r0-prototype/STARTING_CONCEPT.md`](docs/releases/r0-prototype/STARTING_CONCEPT.md) | **стартовая концепция (R0)**: исходная идея |
@@ -125,6 +151,19 @@ ArchIDE проверяет её непротиворечивость, а код�
 
 Не реализовано (см. [`docs/RELEASES.md`](docs/RELEASES.md) и ADR): ставшие
 обязательными части, отмеченные в релизах как незавершённые.
+
+## Две версии деплоя
+
+Один и тот же код (`archide-poc/`) даёт две версии — разница только в параметрах запуска:
+
+- **Локальная станция** — один all-in-one Docker-контейнер (сервер + UI + агент в процессе),
+  `docker compose`, состояние на томе `/data`.
+- **Корпоративная** — тот же образ как **тенант платформы** `farm`: GitOps/ArgoCD, образы по
+  дигесту (Harbor + BuildKit), вход через **Keycloak (OIDC)**, **выделенный LLM-инференс по
+  токену** (ключ из Vault), PVC для состояния.
+
+Подробно — [`docs/PROJECT_OVERVIEW.md`](docs/PROJECT_OVERVIEW.md) (раздел «Корпоративная
+версия») и [`deploy/README.md`](deploy/README.md).
 
 ## Быстрый старт
 
