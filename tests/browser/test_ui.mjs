@@ -259,19 +259,22 @@ async function runAspects(browser) {
   const c4Nodes = await nodeCount(page);
   check('Ф2.5 the C4 view shows the structural elements', c4Nodes >= 1, `nodes=${c4Nodes}`);
 
+  // R17.3: a sub-tab opens its architecture-diagram notation (API/ER/…), so the C4
+  // node groups are gone and the aspect's own notation is drawn in the canvas.
   await clickChip(page, 'interface');
-  const n3 = await nodeCount(page);
+  const n3 = await page.$$eval('#canvas text', (els) => els.length);
+  const c4Left = await page.$$eval('#canvas g[data-node-id]', (els) => els.length);
   active = await activeChips(page);
   check('Ф2.6 an aspect opens as its own view, not stacked on C4',
-    active[0] === 'interface' && n3 >= 1 && n3 < c4Nodes,
-    `c4=${c4Nodes} interface=${n3}; active=${active.join(',')}`);
+    active[0] === 'interface' && n3 >= 1 && c4Left === 0,
+    `interface text=${n3} c4Left=${c4Left}; active=${active.join(',')}`);
 
   await clickChip(page, 'data');
-  const n4 = await nodeCount(page);
+  const n4 = await page.$$eval('#canvas text', (els) => els.length);
   active = await activeChips(page);
   check('Ф2.6 switching the sub-tab replaces the view',
     active[0] === 'data' && n4 >= 1 && active.length === 1,
-    `data=${n4}; active=${active.join(',')}`);
+    `data text=${n4}; active=${active.join(',')}`);
 
   await clickChip(page, 'c4');
   const back = await nodeCount(page);
@@ -1423,6 +1426,51 @@ async function runEditGrammar(browser) {
   await page.close();
 }
 
+async function runTraceability(browser) {
+  // R17.3: the "Traceability" diagram — a matrix of crosscutting links
+  // (requirements/decisions ↔ elements) built from the graph, not a generic graph.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const g = { nodes: [
+    { id: 'sys://tr', type: 'System', name: 'TR', parent: null, evidence: ['a'] },
+    { id: 'container://tr/a', type: 'Container', name: 'A', parent: 'sys://tr', evidence: ['a'] },
+    { id: 'component://tr/a/x', type: 'Component', name: 'X', parent: 'container://tr/a', evidence: ['a'] },
+    { id: 'req://tr/r1', type: 'Requirement', name: 'R1', parent: 'sys://tr', evidence: ['a'] },
+    { id: 'decision://tr/d1', type: 'Decision', name: 'D1', parent: 'sys://tr', evidence: ['a'] },
+  ], edges: [
+    { source: 'component://tr/a/x', target: 'req://tr/r1', type: 'implemented_by' },
+    { source: 'req://tr/r1', target: 'decision://tr/d1', type: 'derived_from' },
+  ] };
+  await fetch(`${BASE}/api/models/traceability`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: g }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'traceability');
+  await page.click('#canvas-tabs .ctab[data-view="crosscutting"]');
+  await sleep(300);
+  await page.evaluate(() => {
+    const b = [...document.querySelectorAll('#mode-tabs button')].find((x) => /traceab/i.test(x.textContent));
+    if (b) b.click();
+  });
+  await sleep(400);
+
+  const t = await page.evaluate(() => {
+    const svg = document.getElementById('canvas');
+    return { text: svg ? svg.textContent : '', modes: [...document.querySelectorAll('#mode-tabs button')].map((b) => b.textContent) };
+  });
+  check('R17.3 the Traceability diagram renders crosscutting links from the graph',
+    /implemented_by/.test(t.text) && /derived_from/.test(t.text) && /R1/.test(t.text) && /X/.test(t.text),
+    JSON.stringify(t.text.slice(0, 200)));
+  check('R17.3 the Traceability notation is offered as a view type',
+    t.modes.some((m) => /traceab/i.test(m)), JSON.stringify(t.modes));
+  await page.close();
+}
+
 async function runArchitectPanel(browser) {
   // Ф8/ARCHITECT_GUIDE: the workflow operations are available in the UI
   await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
@@ -2514,9 +2562,8 @@ async function runCanvasLayout(browser) {
   await page.click('#tree-toggle');
   await sleep(300);
 
-  // (5) an aspect sub-tab shows that aspect only, for the selected entity
-  await page.click('#canvas-tabs .ctab[data-view="data"]');
-  await sleep(600);
+  // (5) an aspect sub-tab shows that aspect only, for the selected entity (Graph mode)
+  await openAspectCanvas(page, 'data', 'graph');
   const dataView = await page.evaluate(() => ({
     active: document.querySelector('#canvas-tabs .ctab[data-view="data"]').classList.contains('active'),
     kinds: [...document.querySelectorAll('#canvas g[data-node-id]')].map((x) => x.getAttribute('data-node-id')),
@@ -2760,8 +2807,9 @@ async function runC4Notation(browser) {
     anchored.length > 0 && anchored.every((e) => Math.abs(e.start[0] - e.cx) > 6 || Math.abs(e.start[1] - e.cy) > 6),
     JSON.stringify(anchored));
 
-  // the data sub-tab draws its own notation (a cylinder)
-  await clickChip(page, 'data');
+  // the data sub-tab's Graph notation draws data elements as cylinders (the data
+  // tab now opens the ER notation by default — pick Graph explicitly here)
+  await openAspectCanvas(page, 'data', 'graph');
   await sleep(600);
   const data = await page.evaluate(() => ({
     kinds: [...document.querySelectorAll('#canvas g[data-node-id]')].map((x) => x.getAttribute('data-c4')),
@@ -2795,7 +2843,7 @@ async function runC4Notation(browser) {
   await page.$eval('#lvl-up', (el) => { el.value = '0'; el.dispatchEvent(new Event('change', { bubbles: true })); });
   await page.$eval('#lvl-down', (el) => { el.value = '0'; el.dispatchEvent(new Event('change', { bubbles: true })); });
   await sleep(500);
-  await clickChip(page, 'data');
+  await openAspectCanvas(page, 'data', 'graph');
   await sleep(900);
   const aspectAll = await page.evaluate(() => ({
     boxes: document.querySelectorAll('#canvas rect.node-box').length,
@@ -2882,8 +2930,9 @@ async function runC4Notation(browser) {
     scaling.nonScaling && scaling.markerUnits === 'userSpaceOnUse' && scaling.width >= 2,
     JSON.stringify(scaling));
 
-  // the deployment sub-tab draws deployment nodes with a double border
-  await clickChip(page, 'deployment');
+  // the deployment sub-tab's Graph notation draws deployment nodes with a double
+  // border (the deployment tab opens the Tree notation by default now)
+  await openAspectCanvas(page, 'deployment', 'graph');
   await sleep(600);
   const dep = await page.evaluate(() => ({
     kinds: [...document.querySelectorAll('#canvas g[data-node-id]')].map((x) => x.getAttribute('data-c4')),
@@ -4260,6 +4309,7 @@ async function runLive(browser) {
       ['runSequenceView', runSequenceView], ['runNotations', runNotations],
       ['runWindowsNav', runWindowsNav], ['runC4LevelView', runC4LevelView], ['runC4TreeNav', runC4TreeNav],
       ['runTopRow', runTopRow], ['runTrustChain', runTrustChain], ['runEditGrammar', runEditGrammar],
+      ['runTraceability', runTraceability],
       ['runArchitectPanel', runArchitectPanel], ['runLayout', runLayout], ['runInspector', runInspector],
       ['runLens', runLens], ['runAgentPanel', runAgentPanel], ['runPalette', runPalette],
       ['runPolish', runPolish], ['runProjects', runProjects], ['runTemplates', runTemplates],
@@ -4277,7 +4327,10 @@ async function runLive(browser) {
     ];
     const only = (process.env.ARCHIDE_ONLY || '').split(',').map((s) => s.trim()).filter(Boolean);
     const toRun = only.length ? SUITE.filter(([n]) => only.includes(n)) : SUITE;
-    for (const [name, fn] of toRun) { await fn(browser); }
+    for (const [name, fn] of toRun) {
+      try { await fn(browser); }
+      catch (e) { check('TEST-THREW ' + name, false, String((e && e.message) || e)); }
+    }
   } finally {
     await browser.close();
   }

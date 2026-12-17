@@ -51,8 +51,11 @@ API). Диаграмма — проекция; правка диаграммы �
 - `VIEW_ORDER`/`VIEW_LABELS` приведены к эталонному составу (метамодель + нотации + MLScan):
   **C4, Interfaces, Data, States, Processes, Deployment, Access, Quality, Aggregation, Traceability**
   (`crosscutting` → «Traceability» — требования/решения и их трассируемость).
-- Каждая вкладка открывает свою диаграмму в основном окне (`setView` → нотация из `ASPECT_RENDERERS`).
-- Тесты: `runTopRow` (имена/порядок верхней строки + открытие нотации во вкладке).
+- Каждая вкладка открывает **свою нотацию по умолчанию** (`canvasModeFor` → `ASPECT_DEFAULT_MODE`:
+  ER для Data, States для Behavior, BPMN для Processes, Tree для Deployment, Table для Access/Quality,
+  **Traceability**-матрица для Crosscutting); «Graph» остаётся отдельным режимом.
+- **Traceability** — матрица `rTrace`: строки «источник → link → цель» из crosscutting-рёбер графа.
+- Тесты: `runTopRow` (имена/порядок + нотация во вкладке), `runTraceability` (матрица из графа + режим).
 
 ## 6. R17.4 / R17.5 — инварианты (зафиксированы тестом `runTrustChain`)
 

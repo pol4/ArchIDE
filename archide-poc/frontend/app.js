@@ -2950,11 +2950,12 @@ const ASPECT_MODES = {
   access: ["graph", "table"],
   deployment: ["tree", "graph"],
   quality: ["table", "graph"],
+  crosscutting: ["trace", "graph"],
 };
 // the notation an aspect falls back to when no view type was chosen yet
 const ASPECT_DEFAULT_MODE = {
   structure: "graph", interface: "api", data: "er", behavior: "state",
-  process: "bpmn", access: "graph", deployment: "tree", quality: "table",
+  process: "bpmn", access: "graph", deployment: "tree", quality: "table", crosscutting: "trace",
 };
 function awinKids(graph) {
   const kids = new Map();
@@ -3355,6 +3356,31 @@ function rTable(aspect, graph, nodes) {
   return svg;
 }
 
+// R17.3: a traceability matrix — crosscutting links (requirements/decisions ↔
+// elements) derived from the graph, as the architecture docs present them.
+const TRACE_EDGE_TYPES = ["satisfies", "derived_from", "conflicts_with", "implemented_by",
+  "tested_by", "deployed_as", "generated_from", "owned_by", "decided_by", "assigned_to", "verifies"];
+function rTrace(aspect, graph, nodes) {
+  const byId = new Map((graph.nodes || []).map((n) => [n.id, n]));
+  const ids = new Set((nodes || []).map((n) => n.id));
+  const rows = (graph.edges || []).filter((e) => TRACE_EDGE_TYPES.includes(e.type)
+    && (ids.has(e.source) || ids.has(e.target)) && byId.has(e.source) && byId.has(e.target));
+  const rowH = 20, height = 46 + Math.max(rows.length, 1) * rowH + 10;
+  const svg = awinSvg(660, height);
+  awinText(svg, 12, 18, "source", "node-type");
+  awinText(svg, 300, 18, "link", "node-type");
+  awinText(svg, 430, 18, "target", "node-type");
+  if (!rows.length) awinText(svg, 12, 40, "no traceability links", "node-detail");
+  rows.forEach((e, i) => {
+    const y = 40 + i * rowH;
+    const s = byId.get(e.source), t = byId.get(e.target);
+    awinText(svg, 12, y, truncate(s.name || s.id, 34), "node-detail");
+    awinText(svg, 300, y, String(e.type), "node-type");
+    awinText(svg, 430, y, truncate(t.name || t.id, 30), "node-detail");
+  });
+  return svg;
+}
+
 // interface/process -> sequence diagram derived from call/flow edges (Ф2.10)
 const SEQ_EDGE_TYPES = ["calls", "flows_to", "publishes", "subscribes"];
 
@@ -3534,6 +3560,7 @@ const ASPECT_RENDERERS = {
   sequence: rSequence,
   tree: rTree,
   table: rTable,
+  trace: rTrace,
 };
 
 // Generic aspect diagram: elements are grouped into a column per node type (in
@@ -4761,14 +4788,18 @@ const CANVAS_MODES = Object.fromEntries(
     .map(([aspect, modes]) => [aspect, ["graph", ...modes.filter((m) => m !== "graph" && m !== "c4")]]),
 );
 const CANVAS_MODE_LABELS = { graph: "Graph", api: "API", sequence: "Sequence", bpmn: "BPMN",
-                             er: "ER", state: "States", tree: "Tree", table: "Table" };
+                             er: "ER", state: "States", tree: "Tree", table: "Table", trace: "Traceability" };
 
 function canvasModesFor(aspect) { return CANVAS_MODES[aspect] || []; }
 
 function canvasModeFor(aspect) {
   const modes = canvasModesFor(aspect);
   const chosen = state.canvasMode && state.canvasMode[aspect];
-  return modes.includes(chosen) ? chosen : (modes[0] || "graph");
+  if (modes.includes(chosen)) return chosen;
+  // R17.3: a tab opens its architecture-diagram notation by default (ER for Data,
+  // States for behaviour, BPMN for Processes, …), not the generic graph.
+  const def = ASPECT_DEFAULT_MODE[aspect];
+  return modes.includes(def) ? def : (modes[0] || "graph");
 }
 
 // the notation a view falls back to outside the canvas sub-tab (the aspect lens
