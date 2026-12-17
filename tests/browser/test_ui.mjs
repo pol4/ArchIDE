@@ -1170,6 +1170,79 @@ async function runWindowsNav(browser) {
   await page.close();
 }
 
+async function runC4LevelView(browser) {
+  // R17.1: the C4 level selector drives the diagram in BOTH renderers — the Mermaid
+  // diagram must show the same whole level the SVG renderer shows.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const g = { nodes: [
+    { id: 'sys://lv', type: 'System', name: 'LV', parent: null, evidence: ['a'] },
+    { id: 'container://lv/a', type: 'Container', name: 'A', parent: 'sys://lv', evidence: ['a'] },
+    { id: 'container://lv/b', type: 'Container', name: 'B', parent: 'sys://lv', evidence: ['a'] },
+    { id: 'component://lv/a/x', type: 'Component', name: 'X', parent: 'container://lv/a', evidence: ['a'] },
+    { id: 'component://lv/a/y', type: 'Component', name: 'Y', parent: 'container://lv/a', evidence: ['a'] },
+  ], edges: [
+    { source: 'container://lv/a', target: 'container://lv/b', type: 'depends_on' },
+    { source: 'component://lv/a/x', target: 'component://lv/a/y', type: 'depends_on' },
+  ] };
+  await fetch(`${BASE}/api/models/c4level`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: g }) });
+
+  const open = async (renderer) => {
+    const page = await browser.newPage();
+    await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+    page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+    await page.setViewport({ width: 1680, height: 1000 });
+    await page.goto(`${BASE}/?renderer=${renderer}`, { waitUntil: 'load' });
+    await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+    await openSidebar(page);
+    await loadModel(page, 'c4level');
+    return page;
+  };
+
+  const svg = await open('svg');
+  await svg.select('#level-jump', '1');
+  await sleep(400);
+  const svgContainers = await svg.$$eval('#canvas g[data-node-id]', (els) => els.map((e) => e.getAttribute('data-node-id')).sort());
+  await svg.select('#level-jump', '2');
+  await sleep(400);
+  const svgComponents = await svg.$$eval('#canvas g[data-node-id]', (els) => els.map((e) => e.getAttribute('data-node-id')).sort());
+  await svg.close();
+
+  const mm = await open('mermaid');
+  await mm.select('#level-jump', '1');
+  await sleep(600);
+  const mmContainers = await mm.$$eval('#canvas-mirror .mirror-node', (els) => els.map((e) => e.dataset.id).sort());
+  await mm.select('#level-jump', '2');
+  await sleep(600);
+  const mmComponents = await mm.$$eval('#canvas-mirror .mirror-node', (els) => els.map((e) => e.dataset.id).sort());
+
+  // R17.1: the C4 diagram is editable through an instruction — the edit goes through
+  // the edit gate into the graph, and the diagram re-projects.
+  await openAgentPane(mm);
+  await mm.$eval('#prompt_input', (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); },
+    'add Container container://lv/c under sys://lv');
+  await mm.click('#prompt-send');
+  await sleep(800);
+  await mm.select('#level-jump', '1');
+  await sleep(600);
+  const mmAfter = await mm.$$eval('#canvas-mirror .mirror-node', (els) => els.map((e) => e.dataset.id).sort());
+  const storedLv = await (await fetch(`${BASE}/api/models/c4level`)).json();
+  await mm.close();
+
+  check('R17.1 an instruction edit on the C4 view is persisted to the graph and re-projected',
+    storedLv.nodes.some((n) => n.id === 'container://lv/c') && mmAfter.includes('container://lv/c'),
+    JSON.stringify({ stored: storedLv.nodes.map((n) => n.id), mm: mmAfter }));
+
+  check('R17.1 the SVG C4 level selector shows one whole level',
+    svgContainers.join(',') === 'container://lv/a,container://lv/b', JSON.stringify(svgContainers));
+  check('R17.1 the Mermaid C4 honors the level selector (L2 = the whole container level)',
+    mmContainers.length >= 1 && mmContainers.join(',') === svgContainers.join(','),
+    JSON.stringify({ mm: mmContainers, svg: svgContainers }));
+  check('R17.1 both C4 renderers agree on the L3 (component) level',
+    mmComponents.length >= 1 && mmComponents.join(',') === svgComponents.join(','),
+    JSON.stringify({ mm: mmComponents, svg: svgComponents }));
+}
+
 async function runArchitectPanel(browser) {
   // Ф8/ARCHITECT_GUIDE: the workflow operations are available in the UI
   await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
@@ -3998,61 +4071,32 @@ async function runLive(browser) {
   });
   try {
     console.log(`Browser e2e against ${BASE}`);
-    await runDemo(browser);
-    await runAspects(browser);
-    await runViews(browser);
-    await runDocs(browser);
-    await runComm(browser);
-    await runPrompt(browser);
-    await runPreview(browser);
-    await runVisualEdit(browser);
-    await runChatEdit(browser);
-    await runGenerate(browser);
-    await runSliceView(browser);
-    await runExportImport(browser);
-    await runAspectViews(browser);
-    await runAspectRenderer(browser);
-    await runSequenceView(browser);
-    await runNotations(browser);
-    await runWindowsNav(browser);
-    await runArchitectPanel(browser);
-    await runLayout(browser);
-    await runInspector(browser);
-    await runLens(browser);
-    await runAgentPanel(browser);
-    await runPalette(browser);
-    await runPolish(browser);
-    await runProjects(browser);
-    await runTemplates(browser);
-    await runWalkthrough(browser);
-    await runReviewFixes(browser);
-    await runC4Notation(browser);
-    await runCanvasLayout(browser);
-    await runSynthesis(browser);
-    await runRagAnswer(browser);
-    await runDialogueStore(browser);
-    await runAuthGuard(browser);
-    await runReconstructButton(browser);
-    await runProjectRepoPrefill(browser);
-    await runBottomPanel(browser);
-    await runChatCommands(browser);
-    await runValidationPanel(browser);
-    await runNavLayers(browser);
-    await runShell(browser);
-    await runProblems(browser);
-    await runTrace(browser);
-    await runDiff(browser);
-    await runSplit(browser);
-    await runAgentToolsUi(browser);
-    await runProjectManage(browser);
-    await runSetupContext(browser);
-    await runMermaidC4(browser);
-    await runMermaidTheme(browser);
-    await runMermaidExport(browser);
-    await runMermaidSequence(browser);
-    await runMermaidC4Layout(browser);
-    await runPaletteSource(browser);
-    await runLive(browser);
+    const SUITE = [
+      ['runDemo', runDemo], ['runAspects', runAspects], ['runViews', runViews],
+      ['runDocs', runDocs], ['runComm', runComm], ['runPrompt', runPrompt],
+      ['runPreview', runPreview], ['runVisualEdit', runVisualEdit], ['runChatEdit', runChatEdit],
+      ['runGenerate', runGenerate], ['runSliceView', runSliceView], ['runExportImport', runExportImport],
+      ['runAspectViews', runAspectViews], ['runAspectRenderer', runAspectRenderer],
+      ['runSequenceView', runSequenceView], ['runNotations', runNotations],
+      ['runWindowsNav', runWindowsNav], ['runC4LevelView', runC4LevelView],
+      ['runArchitectPanel', runArchitectPanel], ['runLayout', runLayout], ['runInspector', runInspector],
+      ['runLens', runLens], ['runAgentPanel', runAgentPanel], ['runPalette', runPalette],
+      ['runPolish', runPolish], ['runProjects', runProjects], ['runTemplates', runTemplates],
+      ['runWalkthrough', runWalkthrough], ['runReviewFixes', runReviewFixes], ['runC4Notation', runC4Notation],
+      ['runCanvasLayout', runCanvasLayout], ['runSynthesis', runSynthesis], ['runRagAnswer', runRagAnswer],
+      ['runDialogueStore', runDialogueStore], ['runAuthGuard', runAuthGuard],
+      ['runReconstructButton', runReconstructButton], ['runProjectRepoPrefill', runProjectRepoPrefill],
+      ['runBottomPanel', runBottomPanel], ['runChatCommands', runChatCommands],
+      ['runValidationPanel', runValidationPanel], ['runNavLayers', runNavLayers], ['runShell', runShell],
+      ['runProblems', runProblems], ['runTrace', runTrace], ['runDiff', runDiff], ['runSplit', runSplit],
+      ['runAgentToolsUi', runAgentToolsUi], ['runProjectManage', runProjectManage],
+      ['runSetupContext', runSetupContext], ['runMermaidC4', runMermaidC4], ['runMermaidTheme', runMermaidTheme],
+      ['runMermaidExport', runMermaidExport], ['runMermaidSequence', runMermaidSequence],
+      ['runMermaidC4Layout', runMermaidC4Layout], ['runPaletteSource', runPaletteSource], ['runLive', runLive],
+    ];
+    const only = (process.env.ARCHIDE_ONLY || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const toRun = only.length ? SUITE.filter(([n]) => only.includes(n)) : SUITE;
+    for (const [name, fn] of toRun) { await fn(browser); }
   } finally {
     await browser.close();
   }

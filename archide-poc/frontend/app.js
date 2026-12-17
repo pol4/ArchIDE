@@ -4911,11 +4911,30 @@ let _mermaidCache = new Map();   // source → SVG, so a repeated view is not re
 function mermaidTheme() {
   return document.documentElement.dataset.theme === "light" ? "neutral" : "dark";
 }
+// R17.1: the C4 view for the Mermaid renderer. When the level selector (#level-jump)
+// is set, show that WHOLE level — the same element set the SVG C4 renderer shows;
+// otherwise fall back to the R15/default view.
+function c4MermaidView(graph) {
+  const lvl = state.levelOnly;
+  const levelView = lvl !== null && lvl !== undefined && lvl !== "";
+  if (!levelView) return activeView(graph) || defaultView(graph);
+  const view = computeView(graph);
+  const wanted = Number(lvl);
+  const mode = state.sourceMode;
+  const src = (el) => (el && el.sources && el.sources.length ? el.sources : ["code"]);
+  const elements = [...view.byId.values()]
+    .filter((n) => (view.absDepth.get(n.id) || 0) === wanted
+      && (mode === "all" || src(n).includes(mode))
+      && state.aspects.has(aspectOf(n)))
+    .map((n) => n.id);
+  return { type: "level", elements, boundary: null, zones: [] };
+}
+
 function renderC4Mermaid() {
   const host = $("c4-mermaid");
   if (!host) return;
   const graph = state.graph || state.fullGraph || { nodes: [], edges: [] };
-  const av = activeView(graph) || defaultView(graph);
+  const av = c4MermaidView(graph);
   const mirror = $("canvas-mirror");
   const esc = (s) => String(s).replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
   if (!av || !av.elements.length) {

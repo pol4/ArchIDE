@@ -26,3 +26,4 @@
 | [0019](ADR-0019-c4-boundary-grouping.md) | Автоматическая группировка C4: boundary-рамки по иерархии | принято (R14, G1+G2) |
 | [0020](ADR-0020-structurizr-views.md) | Визуализация по логике Structurizr DSL: представления (один уровень) + scope-рамки + зоны | принято (R15) |
 | [0021](ADR-0021-mermaid-c4-rendering.md) | C4-диаграммы через Mermaid (flowchart + subgraph), как в документации | принято (R16) |
+| [0022](ADR-0022-graph-projections-and-intent-edits.md) | Диаграммы — проекции графа; правки — инструкцией/агентом через edit gate | принято (R17.1) |
