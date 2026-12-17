@@ -1329,6 +1329,49 @@ async function runTopRow(browser) {
   await page.close();
 }
 
+async function runTrustChain(browser) {
+  // R17.4: the diagram is a projection of the graph (every drawn node exists in the
+  // model — no separate source). R17.5: an invalid instruction edit is rejected by
+  // the gate and the graph is unchanged.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const g = { nodes: [
+    { id: 'sys://tc', type: 'System', name: 'TC', parent: null, evidence: ['a'] },
+    { id: 'container://tc/a', type: 'Container', name: 'A', parent: 'sys://tc', evidence: ['a'] },
+    { id: 'component://tc/a/x', type: 'Component', name: 'X', parent: 'container://tc/a', evidence: ['a'] },
+  ], edges: [{ source: 'component://tc/a/x', target: 'container://tc/a', type: 'depends_on' }] };
+  await fetch(`${BASE}/api/models/trustchain`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: g }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
+  await openSidebar(page);
+  await openAgentPane(page);
+  await loadModel(page, 'trustchain');
+  await sleep(400);
+
+  const model = await (await fetch(`${BASE}/api/models/trustchain`)).json();
+  const ids = new Set(model.nodes.map((n) => n.id));
+  const shown = await page.$$eval('#canvas g[data-node-id]', (els) => els.map((e) => e.getAttribute('data-node-id')));
+  check('R17.4 the diagram is a projection of the graph (every node exists in the model)',
+    shown.length >= 1 && shown.every((id) => ids.has(id)), JSON.stringify({ shown, model: [...ids] }));
+
+  // an unknown element type is rejected by the gate; the graph is unchanged
+  await page.$eval('#prompt_input', (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); },
+    'add Foobar component://tc/bad');
+  await page.click('#prompt-send');
+  await sleep(700);
+  const after = await (await fetch(`${BASE}/api/models/trustchain`)).json();
+  const log = await page.$eval('#activity', (el) => el.textContent);
+  check('R17.5 an invalid instruction edit is rejected and the graph is unchanged',
+    !after.nodes.some((n) => n.id === 'component://tc/bad') && after.nodes.length === model.nodes.length
+    && /rejected/i.test(log), JSON.stringify({ log: log.slice(-160), n: after.nodes.length }));
+  await page.close();
+}
+
 async function runArchitectPanel(browser) {
   // Ф8/ARCHITECT_GUIDE: the workflow operations are available in the UI
   await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
@@ -4165,7 +4208,7 @@ async function runLive(browser) {
       ['runAspectViews', runAspectViews], ['runAspectRenderer', runAspectRenderer],
       ['runSequenceView', runSequenceView], ['runNotations', runNotations],
       ['runWindowsNav', runWindowsNav], ['runC4LevelView', runC4LevelView], ['runC4TreeNav', runC4TreeNav],
-      ['runTopRow', runTopRow],
+      ['runTopRow', runTopRow], ['runTrustChain', runTrustChain],
       ['runArchitectPanel', runArchitectPanel], ['runLayout', runLayout], ['runInspector', runInspector],
       ['runLens', runLens], ['runAgentPanel', runAgentPanel], ['runPalette', runPalette],
       ['runPolish', runPolish], ['runProjects', runProjects], ['runTemplates', runTemplates],
