@@ -1758,11 +1758,37 @@ function hideLensBar() {
 // Draw a notation into an SVG fitted by viewBox (shared by the aspect lens, the
 // inline canvas view-type switcher and the split pane). Does not touch the
 // layered camera, so it is safe for a non-primary pane.
+// C10: a big aspect (hundreds of elements) becomes unreadable when shrunk-to-fit;
+// the notation draws at most this many elements and notes the remainder.
+const NOTATION_CAP = 60;
 function renderNotationInto(svg, aspect, mode, graph, nodes) {
-  const diagram = (ASPECT_RENDERERS[mode] || rGraph)(aspect, graph, nodes);
+  let drawGraph = graph, drawNodes = nodes || [], hidden = 0;
+  if (drawNodes.length > NOTATION_CAP) {
+    // deterministic: keep the first N by name; the rest stays reachable by scoping
+    // the aspect (select an element in the tree) or switching the view mode
+    const kept = drawNodes.slice()
+      .sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)))
+      .slice(0, NOTATION_CAP);
+    const ids = new Set(kept.map((n) => n.id));
+    hidden = drawNodes.length - kept.length;
+    drawNodes = kept;
+    drawGraph = { nodes: (graph.nodes || []).filter((n) => ids.has(n.id)),
+                  edges: (graph.edges || []).filter((e) => ids.has(e.source) && ids.has(e.target)) };
+  }
+  const diagram = (ASPECT_RENDERERS[mode] || rGraph)(aspect, drawGraph, drawNodes);
   const w = Number(diagram.getAttribute("width")) || 900;
   const h = Number(diagram.getAttribute("height")) || 500;
-  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  let vh = h;
+  if (hidden) {
+    vh = h + 20;
+    const note = document.createElementNS(NS, "text");
+    note.setAttribute("x", "10");
+    note.setAttribute("y", String(h + 12));
+    note.setAttribute("class", "node-detail");
+    note.textContent = `+${hidden} more — select an element in the tree to scope`;
+    diagram.appendChild(note);
+  }
+  svg.setAttribute("viewBox", `0 0 ${w} ${vh}`);
   svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
   svg.innerHTML = diagram.innerHTML;
 }

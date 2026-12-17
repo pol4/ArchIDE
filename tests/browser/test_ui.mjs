@@ -1502,6 +1502,39 @@ async function runTreeMultiRoot(browser) {
   await page.close();
 }
 
+async function runBigAspectBound(browser) {
+  // C10: a big aspect (hundreds of elements) is drawn bounded with a "more" note,
+  // instead of being fit down until every label overlaps — selection scopes the rest.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const nodes = [
+    { id: 'sys://bs', type: 'System', name: 'BS', parent: null, evidence: ['a'] },
+    { id: 'iface://bs/api', type: 'Interface', name: 'API', parent: 'sys://bs', evidence: ['a'] },
+  ];
+  for (let i = 0; i < 80; i++) {
+    nodes.push({ id: `operation://bs/api/op${i}`, type: 'Operation', name: `op${String(i).padStart(2, '0')}`, parent: 'iface://bs/api', evidence: ['a'] });
+  }
+  await fetch(`${BASE}/api/models/bigaspect`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: { nodes, edges: [] } }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'bigaspect');
+  await openAspectCanvas(page, 'interface', 'api');
+  await sleep(500);
+  const t = await page.evaluate(() => ({
+    text: document.querySelectorAll('#canvas text').length,
+    more: /more — select an element/i.test(document.getElementById('canvas').textContent),
+  }));
+  check('C10 a big aspect is drawn bounded', t.text <= 140, JSON.stringify(t));
+  check('C10 the bound is noted (select an element to scope)', t.more, JSON.stringify(t));
+  await page.close();
+}
+
 async function runArchitectPanel(browser) {
   // Ф8/ARCHITECT_GUIDE: the workflow operations are available in the UI
   await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
@@ -4340,7 +4373,7 @@ async function runLive(browser) {
       ['runSequenceView', runSequenceView], ['runNotations', runNotations],
       ['runWindowsNav', runWindowsNav], ['runC4LevelView', runC4LevelView], ['runC4TreeNav', runC4TreeNav],
       ['runTopRow', runTopRow], ['runTrustChain', runTrustChain], ['runEditGrammar', runEditGrammar],
-      ['runTraceability', runTraceability], ['runTreeMultiRoot', runTreeMultiRoot],
+      ['runTraceability', runTraceability], ['runTreeMultiRoot', runTreeMultiRoot], ['runBigAspectBound', runBigAspectBound],
       ['runArchitectPanel', runArchitectPanel], ['runLayout', runLayout], ['runInspector', runInspector],
       ['runLens', runLens], ['runAgentPanel', runAgentPanel], ['runPalette', runPalette],
       ['runPolish', runPolish], ['runProjects', runProjects], ['runTemplates', runTemplates],
