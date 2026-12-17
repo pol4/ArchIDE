@@ -4730,11 +4730,14 @@ function render() {
 // UI: canvas view sub-tabs (C4 + one per aspect) and the collapsible C4 tree
 // ---------------------------------------------------------------------------
 let VIEW_TABS = ["c4"];
-const VIEW_ORDER = ["c4", "process", "data", "behavior", "interface", "deployment",
+// R17.3: the top row is the canonical set of architecture diagrams — the metamodel
+// aspects + the notations the docs use — in documentation order (C4, then the
+// concern diagrams). `crosscutting` is labelled "Traceability" (requirements/decisions).
+const VIEW_ORDER = ["c4", "interface", "data", "behavior", "process", "deployment",
                     "access", "quality", "aggregation", "crosscutting"];
-const VIEW_LABELS = { c4: "C4", process: "Processes", data: "Data", behavior: "States",
-                      interface: "Interfaces", deployment: "Deployment", access: "Access",
-                      quality: "Quality", aggregation: "Aggregation", crosscutting: "Crosscutting" };
+const VIEW_LABELS = { c4: "C4", interface: "Interfaces", data: "Data", behavior: "States",
+                      process: "Processes", deployment: "Deployment", access: "Access",
+                      quality: "Quality", aggregation: "Aggregation", crosscutting: "Traceability" };
 
 // Inline view-type switcher for the aspect sub-tabs: `graph` is the default (the
 // aspect's elements as a C4-style graph, as before), the specialized notations

@@ -1301,6 +1301,34 @@ async function runC4TreeNav(browser) {
   await page.close();
 }
 
+async function runTopRow(browser) {
+  // R17.3: the top row names the canonical architecture diagrams, and each tab opens
+  // its diagram in the main window (drawn with the aspect's notation).
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/?demo=aspects&renderer=svg`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+
+  const labels = await page.$$eval('#canvas-tabs .ctab', (els) => els.map((e) => e.textContent.trim()));
+  check('R17.3 the top row names the architecture diagrams (C4 first)',
+    labels[0] === 'C4' && labels.includes('Interfaces') && labels.includes('Data')
+    && labels.includes('States') && labels.includes('Processes') && labels.includes('Traceability'),
+    JSON.stringify(labels));
+
+  await page.click('#canvas-tabs .ctab[data-view="data"]');
+  await sleep(400);
+  const data = await page.evaluate(() => {
+    const a = document.querySelector('#canvas-tabs .ctab.active');
+    return { active: a ? a.dataset.view : null, rects: document.querySelectorAll('#canvas rect').length };
+  });
+  check('R17.3 a diagram tab opens its notation in the main window',
+    data.active === 'data' && data.rects >= 1, JSON.stringify(data));
+  await page.close();
+}
+
 async function runArchitectPanel(browser) {
   // Ф8/ARCHITECT_GUIDE: the workflow operations are available in the UI
   await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
@@ -4137,6 +4165,7 @@ async function runLive(browser) {
       ['runAspectViews', runAspectViews], ['runAspectRenderer', runAspectRenderer],
       ['runSequenceView', runSequenceView], ['runNotations', runNotations],
       ['runWindowsNav', runWindowsNav], ['runC4LevelView', runC4LevelView], ['runC4TreeNav', runC4TreeNav],
+      ['runTopRow', runTopRow],
       ['runArchitectPanel', runArchitectPanel], ['runLayout', runLayout], ['runInspector', runInspector],
       ['runLens', runLens], ['runAgentPanel', runAgentPanel], ['runPalette', runPalette],
       ['runPolish', runPolish], ['runProjects', runProjects], ['runTemplates', runTemplates],
