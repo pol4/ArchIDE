@@ -55,6 +55,7 @@
   «kind → цвет»; SVG берёт её напрямую, канвас — через `colorOf`/`typeColor`, а Mermaid
   `classDef`-заливки выводятся из неё (`_tint`/`_shade`). Один и тот же элемент больше
   не меняет цвет при переключении рендера.
+- **Ограничение набора на уровне (A3).** Контрол `#c4-limit` (all/8/12/16/24) каппит элементы C4-уровня **топ-N по размеру** (число детей, затем имя), сохраняя scope-рамку и внешние — плотный уровень не превращается в «кашу».
 - **Процессы → Mermaid `sequenceDiagram` (R16.3).** Вид «Processes» (mode `sequence`) рендерится Mermaid-`sequenceDiagram` (`toMermaidSequence`: участники = концы call/flow-рёбер, сообщения = рёбра, фильтр from/to) в общий host `#c4-mermaid` (тема/зум); `interface`-sequence остаётся SVG.
 - **Экспорт `.mmd` / «copy mermaid» (R16.3).** Кнопка `⧉ mermaid` копирует исходник активного C4-вида в буфер и скачивает `<view>.mmd` (fallback на C4-исходник, если диаграмма ещё не отрендерена).
 - **Диаграмма следует теме (R16.3).** В тёмной теме Mermaid рендерится с тёмным фоном и
@@ -86,11 +87,12 @@
   `R16.2 the canvas paints with the shared palette`.
 - Браузер (`runMermaidTheme`): `R16.3 the Mermaid container fill is dark in dark mode`,
   `R16.3 the Mermaid container fill is light in light mode`.
+- Браузер (`runC4Limit`): `A3 all elements are shown by default`, `A3 the per-level limit caps the elements shown`, `A3 clearing the limit restores all elements`.
 - Браузер (`runMermaidSequence`): `R16.3 the process sequence renders as a Mermaid diagram`,
   `R16.3 the process sequence uses a sequenceDiagram source`, `R16.3 "copy mermaid" exports the process sequenceDiagram`.
 - Браузер (`runMermaidExport`): `R16.3 the active C4 view has a Mermaid source`,
   `R16.3 "copy mermaid" exports a .mmd file`, `R16.3 the export status is reported`.
-- Сквозной e2e: `bash tests/run_e2e.sh` → **PASS** (API 307/307, браузер 318/318).
+- Сквозной e2e: `bash tests/run_e2e.sh` → **PASS** (API 307/307, браузер 321/321).
 
 ## 5. Дальше
 

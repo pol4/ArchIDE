@@ -199,6 +199,13 @@
         </select>
         <input id="c4-tag" class="mini mode-control" type="text" placeholder="tag" title="highlight elements with this tag" />
         <select id="c4-view" class="mini mode-control" title="Structurizr-style view: one C4 level per diagram (Landscape / Context / Container / Component)"></select>
+        <select id="c4-limit" class="mini mode-control" title="limit the elements shown per C4 level (top-N by size) so a dense level stays readable">
+          <option value="0">all</option>
+          <option value="8">≤ 8</option>
+          <option value="12">≤ 12</option>
+          <option value="16">≤ 16</option>
+          <option value="24">≤ 24</option>
+        </select>
         <button id="c4-up" class="mini mode-control" title="up one level (parent view)">↑ up</button>
         <span id="c4-zoom" class="zoom-controls">
           <button id="c4-zoom-out" class="mini" title="zoom out">−</button>

@@ -160,7 +160,7 @@ const state = {
   ragHits: [], promptHistory: [], promptIndex: 0, pendingDoc: null, modelName: null,
   workspace: "study", modelHash: null, validation: null, problemViolations: [], diff: null, _sbSig: null,
   renderer: "mermaid", viewHidden: new Set(), c4Mode: "view", c4Tag: "",
-  c4Level: 0, c4Focus: null, c4View: "", c4Zoom: 1,
+  c4Level: 0, c4Focus: null, c4View: "", c4Zoom: 1, c4Limit: 0,
 };
 
 // H3: C4 levels for hierarchical aggregation. A level view shows the elements at
@@ -308,15 +308,39 @@ function toMermaidC4(graph, view, direction) {
 function activeView(graph) {
   const views = computeViews(graph);
   const chosen = state.c4View && views.find((v) => v.key === state.c4View);
-  if (chosen) return chosen;
+  if (chosen) return applyViewLimit(graph, chosen, state.c4Limit);
   // R15 auto: a big model opens a readable single-level view (the first system's
   // container view) rather than every level at once.
   if (((graph && graph.nodes) || []).length > LARGE_GRAPH) {
     const s = ((graph && graph.nodes) || []).find((n) => n.type === "System");
     const cv = views.find((v) => v.type === "container" && v.scope === (s && s.id));
-    if (cv) return cv;
+    if (cv) return applyViewLimit(graph, cv, state.c4Limit);
   }
   return null;
+}
+
+// A3: cap the number of elements a level shows (top-N by size: number of children,
+// then name), keeping the scope boundary and the connected externals, so a dense
+// level does not turn into a wall of boxes. `limit` 0 = no cap.
+function applyViewLimit(graph, view, limit) {
+  if (!view || !limit || limit <= 0) return view;
+  const nodes = (graph && graph.nodes) || [];
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const elements = view.elements || [];
+  const inside = elements.filter((id) => byId.has(id) && (!view.boundary || byId.get(id).parent === view.boundary));
+  if (inside.length <= limit) return view;
+  const childCount = new Map();
+  nodes.forEach((n) => { if (n.parent) childCount.set(n.parent, (childCount.get(n.parent) || 0) + 1); });
+  const kept = new Set([...inside]
+    .sort((a, b) => (childCount.get(b) || 0) - (childCount.get(a) || 0)
+      || String(byId.get(a).name || a).localeCompare(String(byId.get(b).name || b)))
+    .slice(0, limit));
+  const insideSet = new Set(inside);
+  view.elements = elements.filter((id) => !insideSet.has(id) || kept.has(id));
+  view.zones = (view.zones || []).map((z) => ({ label: z.label, members: z.members.filter((m) => kept.has(m)) }))
+    .filter((z) => z.members.length);
+  view.limited = { shown: kept.size, total: inside.length };
+  return view;
 }
 
 // Aggregate `graph` to a C4 `level` (1..4) or drill into a `focusId` scope (G4).
@@ -1353,6 +1377,7 @@ function persistUi() {
       groupMode: state.groupMode || "containers",
       treeHidden: !!state.treeHidden,
       treeSel: state.treeSel || null,
+      c4Limit: state.c4Limit || 0,
       panels: {
         drawer: $("events-drawer") ? $("events-drawer").style.height || "" : "",
         sidebar: document.querySelector("aside.sidebar") ? document.querySelector("aside.sidebar").style.width || "" : "",
@@ -1383,6 +1408,7 @@ async function restoreUi() {
   if (saved.groupMode === "deployment" || saved.groupMode === "containers") state.groupMode = saved.groupMode;
   if ($("group-mode")) $("group-mode").value = state.groupMode;
   if (saved.treeSel) state.treeSel = saved.treeSel;
+  if (typeof saved.c4Limit === "number") state.c4Limit = saved.c4Limit;
   if (saved.treeHidden && $("c4-tree")) {
     state.treeHidden = true;
     $("c4-tree").classList.add("hidden");
@@ -2359,6 +2385,7 @@ function wireControls() {
   wireRendererToggle();
   wireCopyMermaid();
   wireC4Level();
+  wireC4Limit();
   wireC4Zoom();
   $("export").addEventListener("click", exportGraph);
   if ($("bp_doc")) $("bp_doc").addEventListener("click", exportDocumentation);
@@ -5232,6 +5259,18 @@ function wireC4Level() {
   if (sel) sel.addEventListener("change", () => setC4View(sel.value));
   const up = $("c4-up");
   if (up) up.addEventListener("click", () => drillUp());
+}
+
+// A3: the per-level element limit (top-N by size)
+function wireC4Limit() {
+  const sel = $("c4-limit");
+  if (!sel) return;
+  sel.value = String(state.c4Limit || 0);
+  sel.addEventListener("change", () => {
+    state.c4Limit = parseInt(sel.value, 10) || 0;
+    persistUi();
+    render();
+  });
 }
 
 // Del in the canvas renderer removes an element from the *view only* (the model

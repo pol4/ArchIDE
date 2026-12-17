@@ -111,6 +111,10 @@ MLScan → события агента → C4-модель в Mermaid и на к
 
 ![Процессы → Mermaid sequenceDiagram](docs/screenshots/06-process-sequence.png)
 
+**Ограничение набора на уровне** — вид Container с лимитом «≤ 8» (из 24 контейнеров): плотный уровень остаётся читаемым:
+
+![Лимит элементов на уровне](docs/screenshots/07-c4-limit.png)
+
 ## Документация
 
 | Документ | О чём |

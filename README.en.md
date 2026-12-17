@@ -115,6 +115,10 @@ MLScan → agent events → the C4 model in Mermaid and on the canvas with level
 
 ![Processes → Mermaid sequenceDiagram](docs/screenshots/06-process-sequence.png)
 
+**Per-level element limit** — the Container view capped at "≤ 8" (of 24 containers) so a dense level stays readable:
+
+![Per-level element limit](docs/screenshots/07-c4-limit.png)
+
 ## Documentation
 
 | Document | What it covers |

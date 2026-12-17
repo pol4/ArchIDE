@@ -3798,6 +3798,41 @@ async function runMermaidSequence(browser) {
   await page.close();
 }
 
+async function runC4Limit(browser) {
+  // A3: a per-level element limit (top-N by size) keeps a dense level readable
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const nodes = [{ id: 'sys://l', type: 'System', name: 'L', parent: null, evidence: ['a'] }];
+  for (let i = 0; i < 10; i++) nodes.push({ id: `container://l/c${i}`, type: 'Container', name: `C${i}`, parent: 'sys://l', evidence: ['a'] });
+  await fetch(`${BASE}/api/models/mlimit`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: { nodes, edges: [] } }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'mlimit');
+  await sleep(400);
+  await page.evaluate(() => window.__c4.setView('container:sys://l'));
+  await sleep(1200);
+
+  const count = () => page.evaluate(() => ((document.getElementById("c4-mermaid").dataset.mermaid || "").match(/ncontainer___[A-Za-z0-9_]*\[/g) || []).length);
+  const all = await count();
+  check('A3 all elements are shown by default', all === 10, String(all));
+
+  await page.select('#c4-limit', '8');
+  await sleep(1100);
+  const lim = await count();
+  check('A3 the per-level limit caps the elements shown', lim === 8, `limit=${lim} (was ${all})`);
+
+  await page.select('#c4-limit', '0');
+  await sleep(900);
+  const back = await count();
+  check('A3 clearing the limit restores all elements', back === 10, String(back));
+  await page.close();
+}
+
 async function runMermaidC4Layout(browser) {
   // R16.1: a wide model must render as a diagram that fits the window width and
   // scrolls vertically at 100% (LR, not one mega-wide TB row), and an edge to an
@@ -4323,6 +4358,7 @@ async function runLive(browser) {
     await runMermaidTheme(browser);
     await runMermaidExport(browser);
     await runMermaidSequence(browser);
+    await runC4Limit(browser);
     await runMermaidC4Layout(browser);
     await runPaletteSource(browser);
     await runCanvasRenderer(browser);

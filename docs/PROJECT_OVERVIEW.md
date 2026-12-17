@@ -207,6 +207,10 @@ coverage → model saved); окно лога разворачивается, в�
 
 ![Процессы → Mermaid sequenceDiagram](screenshots/06-process-sequence.png)
 
+**Ограничение набора на уровне** — лимит «≤ 8» на виде Container (из 24 контейнеров) держит плотный уровень читаемым:
+
+![Лимит элементов на уровне](screenshots/07-c4-limit.png)
+
 **Качество и надёжность.** Сквозной e2e: **API 307/307, браузер 312/312 — PASS**
 (детерминированно: `mode=mock`, `runner=local`, стаб-docker). Деплой на farm:
 smoke **13/13**. Видео-демонстрации — `archide-demo.mp4` (light) и `archide-demo-dark.mp4`
