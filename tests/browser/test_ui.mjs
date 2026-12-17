@@ -1243,6 +1243,64 @@ async function runC4LevelView(browser) {
     JSON.stringify({ mm: mmComponents, svg: svgComponents }));
 }
 
+async function runC4TreeNav(browser) {
+  // R17.2: the "C4 entities" tree is a navigator — clicking an entity highlights it
+  // on the diagram; if it is not on the current diagram, the app opens the diagram
+  // that has it.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const g = { nodes: [
+    { id: 'sys://t', type: 'System', name: 'T', parent: null, evidence: ['a'] },
+    { id: 'container://t/a', type: 'Container', name: 'A', parent: 'sys://t', evidence: ['a'] },
+    { id: 'container://t/b', type: 'Container', name: 'B', parent: 'sys://t', evidence: ['a'] },
+    { id: 'component://t/a/x', type: 'Component', name: 'X', parent: 'container://t/a', evidence: ['a'] },
+    { id: 'component://t/a/y', type: 'Component', name: 'Y', parent: 'container://t/a', evidence: ['a'] },
+  ], edges: [] };
+  await fetch(`${BASE}/api/models/c4tree`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: g }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'c4tree');
+  await sleep(300);
+
+  const items = await page.$$eval('#tree-body .tree-item', (els) => els.map((e) => e.dataset.node));
+  check('R17.2 the tree lists the C4 entities',
+    items.includes('component://t/a/x') && items.includes('container://t/a'), JSON.stringify(items).slice(0, 160));
+
+  // clicking a tree entity highlights it on the diagram
+  await page.click('#tree-body .tree-item[data-node="component://t/a/x"]');
+  await sleep(400);
+  const first = await page.evaluate(() => {
+    const active = document.querySelector('#tree-body .tree-item.active');
+    return { sel: document.querySelectorAll('#canvas rect.sel-node').length,
+             active: active ? active.dataset.node : null };
+  });
+  check('R17.2 clicking a tree entity highlights it on the diagram',
+    first.sel >= 1 && first.active === 'component://t/a/x', JSON.stringify(first));
+
+  // an entity that is not on the current diagram opens the diagram that has it:
+  // at L2 (containers) the component X is not drawn — clicking it must reveal it
+  await page.select('#level-jump', '1');
+  await sleep(400);
+  const atL2 = await page.$$eval('#canvas g[data-node-id]', (els) => els.map((e) => e.getAttribute('data-node-id')));
+  await page.click('#tree-body .tree-item[data-node="component://t/a/x"]');
+  await sleep(400);
+  const after = await page.evaluate(() => ({
+    lvl: document.getElementById('level-jump').value,
+    has: [...document.querySelectorAll('#canvas g[data-node-id]')].some((g) => g.getAttribute('data-node-id') === 'component://t/a/x'),
+    sel: document.querySelectorAll('#canvas rect.sel-node').length,
+  }));
+  check('R17.2 an entity not on the current diagram opens the diagram that has it',
+    !atL2.includes('component://t/a/x') && after.has && after.sel >= 1,
+    JSON.stringify({ atL2, after }));
+  await page.close();
+}
+
 async function runArchitectPanel(browser) {
   // Ф8/ARCHITECT_GUIDE: the workflow operations are available in the UI
   await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
@@ -4078,7 +4136,7 @@ async function runLive(browser) {
       ['runGenerate', runGenerate], ['runSliceView', runSliceView], ['runExportImport', runExportImport],
       ['runAspectViews', runAspectViews], ['runAspectRenderer', runAspectRenderer],
       ['runSequenceView', runSequenceView], ['runNotations', runNotations],
-      ['runWindowsNav', runWindowsNav], ['runC4LevelView', runC4LevelView],
+      ['runWindowsNav', runWindowsNav], ['runC4LevelView', runC4LevelView], ['runC4TreeNav', runC4TreeNav],
       ['runArchitectPanel', runArchitectPanel], ['runLayout', runLayout], ['runInspector', runInspector],
       ['runLens', runLens], ['runAgentPanel', runAgentPanel], ['runPalette', runPalette],
       ['runPolish', runPolish], ['runProjects', runProjects], ['runTemplates', runTemplates],

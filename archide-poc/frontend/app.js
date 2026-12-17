@@ -4155,9 +4155,13 @@ function drawPane(svg, wrap, emptyEl, aspectsSet, view) {
       ? walked.filter((n) => n.id !== topId)
       : walked;
   }
+  // R17.2: the ids the diagram currently shows — the tree navigator uses this to
+  // decide whether an entity needs a view/level change to become visible.
+  state._visibleIds = new Set(visNodes.map((n) => n.id));
 
   const NW = 200, NH = 96, GX = 26, GY = 74, PAD = 60, LABEL_W = 140;
   if (!visNodes.length) {
+    state._visibleIds = new Set();
     // Keep the camera/viewport live even when the filters hide everything, so
     // pan/zoom/home never act on a detached element from an earlier render.
     const emptyDefs = document.createElementNS(NS, "defs");
@@ -4626,6 +4630,7 @@ function drawPane(svg, wrap, emptyEl, aspectsSet, view) {
 
 function render() {
   updateStatusBar();
+  syncTreeSelection();   // R17.2: the tree highlights the selected entity
   // R16.2: the renderer classes apply only to the C4 view. An aspect sub-tab draws
   // into the SVG canvas, which `.mermaid-renderer #canvas{display:none}` would hide —
   // leaving the stale C4 diagram on screen. Keep the class in sync with the view.
@@ -4935,9 +4940,11 @@ function renderC4Mermaid() {
   if (!host) return;
   const graph = state.graph || state.fullGraph || { nodes: [], edges: [] };
   const av = c4MermaidView(graph);
+  state._visibleIds = new Set((av && av.elements) || []);
   const mirror = $("canvas-mirror");
   const esc = (s) => String(s).replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
   if (!av || !av.elements.length) {
+    state._visibleIds = new Set();
     host.innerHTML = '<p class="muted" style="padding:24px">No C4 view yet — load (or reconstruct) a model, then pick a view.</p>';
     if (mirror) mirror.innerHTML = "";
     return;
@@ -5260,6 +5267,42 @@ function aspectScopeGraph(graph, aspect, scopeId) {
   return { nodes: kept, edges: (graph.edges || []).filter((e) => ids.has(e.source) && ids.has(e.target)) };
 }
 
+// R17.2: highlight the tree item that matches the current selection (both directions:
+// clicking the tree selects; selecting on the diagram / a reveal updates the tree).
+function syncTreeSelection() {
+  document.querySelectorAll("#tree-body .tree-item").forEach((b) => {
+    b.classList.toggle("active", b.dataset.node === state.selected);
+  });
+}
+
+// R17.2: reveal + select an entity from the tree — highlight it on the current
+// diagram, or open the diagram (view / level) that has it.
+function navigateToNode(id) {
+  const graph = state.fullGraph || state.graph;
+  const node = ((graph && graph.nodes) || []).find((n) => n.id === id);
+  if (!node) return;
+  state.treeSel = id;
+  state.selected = id;
+  const visible = state._visibleIds || new Set();
+  if (!visible.has(id)) {
+    const aspect = aspectOf(node);
+    if (aspect !== "structure" && VIEW_TABS.includes(aspect)) {
+      if (state.view !== aspect) setView(aspect);
+    } else if (state.view !== "c4") {
+      setView("c4");
+    }
+    if (state.levelOnly !== null && state.levelOnly !== undefined && $("level-jump")) {
+      state.levelOnly = null;
+      $("level-jump").value = "";
+    }
+    state.focus = node.parent || null;
+    state.selected = id;
+  }
+  buildTree();
+  render();
+  setStatus(`selected ${node.name || node.id}`, "ok");
+}
+
 function buildTree() {
   const body = $("tree-body");
   if (!body) return;
@@ -5281,17 +5324,12 @@ function buildTree() {
     if (!node || depth > 3) return;
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "tree-item" + (state.treeSel === node.id ? " active" : "");
+    btn.className = "tree-item" + (state.selected === node.id ? " active" : "");
     btn.dataset.node = node.id;
     btn.style.paddingLeft = `${8 + depth * 12}px`;
     btn.textContent = node.name || node.id;
     btn.title = `${node.id} · ${node.type}`;
-    btn.addEventListener("click", () => {
-      state.treeSel = node.id;
-      if (state.view === "c4") state.focus = node.parent || null;
-      buildTree();
-      render();
-    });
+    btn.addEventListener("click", () => navigateToNode(node.id));
     body.appendChild(btn);
     (kids.get(node.id) || [])
       .slice()
