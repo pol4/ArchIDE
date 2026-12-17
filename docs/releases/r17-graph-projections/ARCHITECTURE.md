@@ -63,6 +63,15 @@ API). Диаграмма — проекция; правка диаграммы �
   gate (round-trip: R17.1, `runChatEdit`); некорректная — отклоняется gate'ом с объяснением
   (`edit rejected: …`), граф не меняется.
 
-## 7. Сквозной e2e
+## 7. R17.6 — грамматика инструкций-правок (реализовано)
+
+Детерминированные команды (EN/RU), каждая → edit gate → граф → перепроекция:
+- `rename <id> to <name>` / `переименуй <id> в <name>` → `update_node {patch:{name}}`;
+- `retype <id> to <Type>` / `смени тип <id> в <Type>` → `update_node {patch:{type}}`;
+- `connect <a> to <b> [as <type>]` / `свяжи <a> с <b>` → `add_edge` (по умолчанию `depends_on`).
+
+Тесты: `runEditGrammar` (rename/retype/connect → граф + перепроекция).
+
+## 8. Сквозной e2e
 
 `bash tests/run_e2e.sh` → API и браузер (см. число проверок в отчёте о релизе).

@@ -1372,6 +1372,57 @@ async function runTrustChain(browser) {
   await page.close();
 }
 
+async function runEditGrammar(browser) {
+  // R17.6: the instruction grammar covers rename/retype/connect — each goes through
+  // the edit gate into the graph, and the diagram re-projects.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const g = { nodes: [
+    { id: 'sys://eg', type: 'System', name: 'EG', parent: null, evidence: ['a'] },
+    { id: 'container://eg/a', type: 'Container', name: 'A', parent: 'sys://eg', evidence: ['a'] },
+    { id: 'component://eg/a/x', type: 'Component', name: 'X', parent: 'container://eg/a', evidence: ['a'] },
+    { id: 'component://eg/a/y', type: 'Component', name: 'Y', parent: 'container://eg/a', evidence: ['a'] },
+  ], edges: [] };
+  await fetch(`${BASE}/api/models/editgrammar`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: g }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelectorAll('#agent option').length > 0, { timeout: 15000 });
+  await openSidebar(page);
+  await openAgentPane(page);
+  await loadModel(page, 'editgrammar');
+  await sleep(300);
+
+  const send = async (t) => {
+    await page.$eval('#prompt_input', (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }, t);
+    await page.click('#prompt-send');
+    await sleep(600);
+  };
+  const model = async () => (await fetch(`${BASE}/api/models/editgrammar`)).json();
+  const node = (m, id) => (m.nodes || []).find((n) => n.id === id) || {};
+
+  await send('rename component://eg/a/x to CoreX');
+  let m = await model();
+  check('R17.6 "rename <id> to <name>" updates the graph', node(m, 'component://eg/a/x').name === 'CoreX', JSON.stringify(node(m, 'component://eg/a/x')));
+
+  await send('retype component://eg/a/y to Module');
+  m = await model();
+  check('R17.6 "retype <id> to <Type>" updates the graph', node(m, 'component://eg/a/y').type === 'Module', JSON.stringify(node(m, 'component://eg/a/y')));
+
+  await send('connect component://eg/a/x to component://eg/a/y as depends_on');
+  m = await model();
+  check('R17.6 "connect <a> to <b> as <type>" adds an edge',
+    m.edges.some((e) => e.source === 'component://eg/a/x' && e.target === 'component://eg/a/y' && e.type === 'depends_on'),
+    JSON.stringify(m.edges));
+
+  const labels = await page.$$eval('#canvas g[data-node-id] text.node-label', (els) => els.map((e) => e.textContent));
+  check('R17.6 the diagram re-projects after the edits', labels.includes('CoreX'), JSON.stringify(labels));
+  await page.close();
+}
+
 async function runArchitectPanel(browser) {
   // Ф8/ARCHITECT_GUIDE: the workflow operations are available in the UI
   await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
@@ -4208,7 +4259,7 @@ async function runLive(browser) {
       ['runAspectViews', runAspectViews], ['runAspectRenderer', runAspectRenderer],
       ['runSequenceView', runSequenceView], ['runNotations', runNotations],
       ['runWindowsNav', runWindowsNav], ['runC4LevelView', runC4LevelView], ['runC4TreeNav', runC4TreeNav],
-      ['runTopRow', runTopRow], ['runTrustChain', runTrustChain],
+      ['runTopRow', runTopRow], ['runTrustChain', runTrustChain], ['runEditGrammar', runEditGrammar],
       ['runArchitectPanel', runArchitectPanel], ['runLayout', runLayout], ['runInspector', runInspector],
       ['runLens', runLens], ['runAgentPanel', runAgentPanel], ['runPalette', runPalette],
       ['runPolish', runPolish], ['runProjects', runProjects], ['runTemplates', runTemplates],

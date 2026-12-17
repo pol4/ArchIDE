@@ -2484,6 +2484,13 @@ function parseIntent(text) {
   if (add) return { kind: "add", type: add[1], id: add[2], parent: add[3] || null };
   const rem = text.match(/^remove\s+(\S+)$/i);
   if (rem) return { kind: "remove", id: rem[1] };
+  // R17.6: in-place edits as instructions (update_node / add_edge through the gate)
+  const rename = text.match(/^(?:rename|переименуй)\s+(\S+)\s+(?:to|в|на)\s+([\s\S]+)$/i);
+  if (rename) return { kind: "rename", id: rename[1], name: rename[2].trim() };
+  const retype = text.match(/^(?:retype|смени\s+тип)\s+(\S+)\s+(?:to|в|на)\s+(\w+)$/i);
+  if (retype) return { kind: "retype", id: retype[1], type: retype[2] };
+  const connect = text.match(/^(?:connect|свяжи)\s+(\S+)\s+(?:to|с)\s+(\S+)(?:\s+as\s+(\w+))?$/i);
+  if (connect) return { kind: "connect", source: connect[1], target: connect[2], type: connect[3] || "depends_on" };
   if (/^review\b/i.test(text)) return { kind: "review" };
   if (/^fix\b/i.test(text)) return { kind: "fix" };
   return { kind: "rag" };
@@ -2643,14 +2650,17 @@ async function sendPrompt(text) {
     return;
   }
 
-  if (intent.kind === "add" || intent.kind === "remove") {
+  if (["add", "remove", "rename", "retype", "connect"].includes(intent.kind)) {
     if (!model) {
       appendEvents([{ ts: now(), type: "question", text: "Which model? Set 'Model name' in the Edit model panel." }]);
       return;
     }
-    const operations = intent.kind === "add"
-      ? [{ op: "add_node", node: { id: intent.id, type: intent.type, parent: intent.parent, evidence: [] } }]
-      : [{ op: "remove_node", id: intent.id }];
+    let operations;
+    if (intent.kind === "add") operations = [{ op: "add_node", node: { id: intent.id, type: intent.type, parent: intent.parent, evidence: [] } }];
+    else if (intent.kind === "remove") operations = [{ op: "remove_node", id: intent.id }];
+    else if (intent.kind === "rename") operations = [{ op: "update_node", id: intent.id, patch: { name: intent.name } }];
+    else if (intent.kind === "retype") operations = [{ op: "update_node", id: intent.id, patch: { type: intent.type } }];
+    else operations = [{ op: "add_edge", edge: { source: intent.source, target: intent.target, type: intent.type } }];
     appendEvents([{ ts: now(), type: "reasoning", text: `proposed: ${JSON.stringify(operations)}` }]);
     try {
       const res = await api(`/api/models/${encodeURIComponent(model)}/edit`, {
