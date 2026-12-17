@@ -111,6 +111,10 @@ MLScan → agent events → the C4 model in Mermaid and on the canvas with level
 
 ![Container (L2)](docs/screenshots/05-c4-levels.png)
 
+**Processes as a Mermaid `sequenceDiagram`** — the "Processes" view (Sequence mode): participants and messages:
+
+![Processes → Mermaid sequenceDiagram](docs/screenshots/06-process-sequence.png)
+
 ## Documentation
 
 | Document | What it covers |

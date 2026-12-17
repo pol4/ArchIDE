@@ -3421,7 +3421,7 @@ function seqData(graph) {
 // the MLScan docs use for processes). Participants are the edge endpoints, messages
 // are the call/flow edges; the optional from/to filter matches the SVG sequence.
 function toMermaidSequence(graph, filter) {
-  const { ops, edges, labels } = seqData(graph);
+  const { byId, ops, edges, labels } = seqData(graph);
   const sel = filter || { from: "", to: "" };
   const shown = edges.filter((e) => (!sel.from || e.source === sel.from || e.target === sel.from)
     && (!sel.to || e.source === sel.to || e.target === sel.to));
@@ -3438,7 +3438,9 @@ function toMermaidSequence(graph, filter) {
     const from = alias.get(e.source), to = alias.get(e.target);
     if (!from || !to) return;
     const own = ops.get(e.target);
-    lines.push(`  ${from}->>${to}: ${clean(own && own.length ? own[0] : e.type, 60) || "msg"}`);
+    const target = byId.get(e.target);
+    const label = own && own.length ? own[0] : (target && target.name) || e.type;
+    lines.push(`  ${from}->>${to}: ${clean(label, 60) || "msg"}`);
   });
   return lines.join("\n");
 }

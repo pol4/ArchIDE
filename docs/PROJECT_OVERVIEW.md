@@ -203,6 +203,10 @@ coverage → model saved); окно лога разворачивается, в�
 
 ![Уровень Container (L2)](screenshots/05-c4-levels.png)
 
+**Процессы как Mermaid `sequenceDiagram`** — вид «Processes» (режим Sequence): участники (системы и шаги) и сообщения-вызовы:
+
+![Процессы → Mermaid sequenceDiagram](screenshots/06-process-sequence.png)
+
 **Качество и надёжность.** Сквозной e2e: **API 307/307, браузер 312/312 — PASS**
 (детерминированно: `mode=mock`, `runner=local`, стаб-docker). Деплой на farm:
 smoke **13/13**. Видео-демонстрации — `archide-demo.mp4` (light) и `archide-demo-dark.mp4`

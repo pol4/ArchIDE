@@ -107,6 +107,10 @@ MLScan → события агента → C4-модель в Mermaid и на к
 
 ![Уровень Container (L2)](docs/screenshots/05-c4-levels.png)
 
+**Процессы как Mermaid `sequenceDiagram`** — вид «Processes» (режим Sequence): участники и сообщения:
+
+![Процессы → Mermaid sequenceDiagram](docs/screenshots/06-process-sequence.png)
+
 ## Документация
 
 | Документ | О чём |
