@@ -27,7 +27,7 @@ const C4_KIND = {
   Process: "process", Activity: "process", Task: "process", Gateway: "process", Participant: "process",
   StateMachine: "behavior", State: "behavior", Transition: "behavior",
 };
-window.C4_KIND = C4_KIND;   // R12: shared with the canvas renderer (render2d.js)
+window.C4_KIND = C4_KIND;   // shared with the SVG renderer + the Mermaid classDefs
 // Стандартная палитра C4 (тема Structurizr): залитые блоки, белый текст на
 // тёмных элементах и чёрный на светлых. Для аспектных типов, которых в C4 нет,
 // взяты близкие оттенки той же палитры.
@@ -159,8 +159,8 @@ const state = {
   layout: { mode: "", layout: "", positions: {} }, layoutModel: null, layoutTimer: null,
   ragHits: [], promptHistory: [], promptIndex: 0, pendingDoc: null, modelName: null,
   workspace: "study", modelHash: null, validation: null, problemViolations: [], diff: null, _sbSig: null,
-  renderer: "mermaid", viewHidden: new Set(), c4Mode: "view", c4Tag: "",
-  c4Level: 0, c4Focus: null, c4View: "", c4Zoom: 1, c4Limit: 0,
+  renderer: "svg",
+  c4View: "", c4Zoom: 1,
 };
 
 // H3: C4 levels for hierarchical aggregation. A level view shows the elements at
@@ -168,9 +168,7 @@ const state = {
 // canvas never draws a flat ~2400-node model when a level is selected.
 const C4_LEVELS = { System: 1, Actor: 1, ExternalSystem: 1, Container: 2, Component: 3, Module: 4 };
 // G4: non-backbone elements (Interface/Operation/DataEntity/…) are *content inside*
-// a backbone element, not a C4 level of their own — they roll up to their owner, so
-// a level view shows the components, not every aspect node.
-function c4LevelOf(node) { const lv = C4_LEVELS[(node || {}).type]; return lv === undefined ? 9 : lv; }
+// a backbone element, not a C4 level of their own — they roll up to their owner.
 
 // R15: Structurizr-style *views*. C4 is drawn one level at a time: a view has a
 // scope (a software system or container) and shows that scope's elements plus the
@@ -308,82 +306,15 @@ function toMermaidC4(graph, view, direction) {
 function activeView(graph) {
   const views = computeViews(graph);
   const chosen = state.c4View && views.find((v) => v.key === state.c4View);
-  if (chosen) return applyViewLimit(graph, chosen, state.c4Limit);
+  if (chosen) return chosen;
   // R15 auto: a big model opens a readable single-level view (the first system's
   // container view) rather than every level at once.
   if (((graph && graph.nodes) || []).length > LARGE_GRAPH) {
     const s = ((graph && graph.nodes) || []).find((n) => n.type === "System");
     const cv = views.find((v) => v.type === "container" && v.scope === (s && s.id));
-    if (cv) return applyViewLimit(graph, cv, state.c4Limit);
+    if (cv) return cv;
   }
   return null;
-}
-
-// A3: cap the number of elements a level shows (top-N by size: number of children,
-// then name), keeping the scope boundary and the connected externals, so a dense
-// level does not turn into a wall of boxes. `limit` 0 = no cap.
-function applyViewLimit(graph, view, limit) {
-  if (!view || !limit || limit <= 0) return view;
-  const nodes = (graph && graph.nodes) || [];
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const elements = view.elements || [];
-  const inside = elements.filter((id) => byId.has(id) && (!view.boundary || byId.get(id).parent === view.boundary));
-  if (inside.length <= limit) return view;
-  const childCount = new Map();
-  nodes.forEach((n) => { if (n.parent) childCount.set(n.parent, (childCount.get(n.parent) || 0) + 1); });
-  const kept = new Set([...inside]
-    .sort((a, b) => (childCount.get(b) || 0) - (childCount.get(a) || 0)
-      || String(byId.get(a).name || a).localeCompare(String(byId.get(b).name || b)))
-    .slice(0, limit));
-  const insideSet = new Set(inside);
-  view.elements = elements.filter((id) => !insideSet.has(id) || kept.has(id));
-  view.zones = (view.zones || []).map((z) => ({ label: z.label, members: z.members.filter((m) => kept.has(m)) }))
-    .filter((z) => z.members.length);
-  view.limited = { shown: kept.size, total: inside.length };
-  return view;
-}
-
-// Aggregate `graph` to a C4 `level` (1..4) or drill into a `focusId` scope (G4).
-// A level view rolls every element up to its backbone ancestor and aggregates the
-// edges (with counts); a scope shows that element and its DIRECT children (whatever
-// their kind) so drilling reaches interfaces/operations/data one step at a time.
-function computeAggregate(graph, level, focusId) {
-  const nodes = (graph && graph.nodes) || [];
-  const edges = (graph && graph.edges) || [];
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const scope = (focusId && byId.has(focusId)) ? focusId : null;
-  const aggregateEdges = (owner) => {
-    const agg = new Map();
-    edges.forEach((e) => {
-      const a = owner ? owner.get(e.source) : e.source;
-      const b = owner ? owner.get(e.target) : e.target;
-      if (!a || !b || a === b) return;
-      const key = a + "|" + b + "|" + (e.type || "");
-      if (!agg.has(key)) agg.set(key, { source: a, target: b, type: e.type, count: 0 });
-      agg.get(key).count += 1;
-    });
-    return [...agg.values()];
-  };
-  if (scope) {
-    const keep = new Set([scope]);
-    nodes.forEach((n) => { if (n.parent === scope) keep.add(n.id); });
-    const vnodes = nodes.filter((n) => keep.has(n.id));
-    const owner = new Map([...keep].map((id) => [id, id]));
-    return { nodes: vnodes, edges: aggregateEdges(owner), scope };
-  }
-  const target = level;
-  const ownerAt = (n) => {
-    let c = n;
-    while (c) {
-      if (c4LevelOf(c) <= target) return c;
-      c = c.parent ? byId.get(c.parent) : null;
-    }
-    return n;
-  };
-  const owner = new Map(), visible = new Set();
-  nodes.forEach((n) => { const o = ownerAt(n); owner.set(n.id, o.id); visible.add(o.id); });
-  const vnodes = [...visible].map((id) => byId.get(id)).filter(Boolean);
-  return { nodes: vnodes, edges: aggregateEdges(owner), scope: null };
 }
 
 async function api(path, options) {
@@ -761,14 +692,14 @@ function logMeta(meta) {
 
 // ------------------------------------------------------------------ init
 
-// ?renderer=mermaid|canvas forces the renderer for this load (used to pin a renderer
-// without touching persisted settings; the demo path skips restoreUi). The legacy
-// `svg` value maps to the default (the SVG C4 renderer was removed).
+// ?renderer=svg|canvas forces the renderer for this load (used to pin a renderer
+// without touching persisted settings; the demo path skips restoreUi).
+// `?renderer=svg|mermaid`; the legacy `canvas` value maps to the default SVG renderer.
 function applyRendererParam() {
   try {
     const rp = new URLSearchParams(location.search).get("renderer");
-    if (rp === "canvas" || rp === "mermaid") state.renderer = rp;
-    else if (rp === "svg") state.renderer = "mermaid";
+    if (rp === "svg" || rp === "mermaid") state.renderer = rp;
+    else if (rp === "canvas") state.renderer = "svg";
   } catch (e) { /* ignore */ }
 }
 
@@ -1168,7 +1099,6 @@ async function deleteProject() {
     ["log", "activity"].forEach((eid) => { const el = $(eid); if (el) el.textContent = ""; });
     try { localStorage.removeItem("archide.project"); } catch (e) { /* ignore */ }
     await loadProjects();
-    if (typeof populateViewSelect === "function") populateViewSelect();
     renderProjectsPane();
     updateStatusBar();
     render();
@@ -1374,12 +1304,11 @@ function persistUi() {
       theme: document.documentElement.dataset.theme || "dark",
       view: state.view || "c4",
       workspace: state.workspace || "study",
-      renderer: state.renderer || "mermaid",
+      renderer: state.renderer || "svg",
       canvasMode: state.canvasMode || {},
       groupMode: state.groupMode || "containers",
       treeHidden: !!state.treeHidden,
       treeSel: state.treeSel || null,
-      c4Limit: state.c4Limit || 0,
       panels: {
         drawer: $("events-drawer") ? $("events-drawer").style.height || "" : "",
         sidebar: document.querySelector("aside.sidebar") ? document.querySelector("aside.sidebar").style.width || "" : "",
@@ -1403,14 +1332,13 @@ async function restoreUi() {
   if (typeof saved.levelsUp === "number") state.levelsUp = saved.levelsUp;
   if (typeof saved.view === "string" && VIEW_TABS.includes(saved.view)) state.view = saved.view;
   if (WS_SECTIONS[saved.workspace]) state.workspace = saved.workspace;
-  if (saved.renderer === "canvas" || saved.renderer === "mermaid") state.renderer = saved.renderer;
+  if (saved.renderer === "svg" || saved.renderer === "mermaid") state.renderer = saved.renderer;
   applyRendererParam();
   applyWorkspace();
   if (saved.canvasMode) state.canvasMode = saved.canvasMode;
   if (saved.groupMode === "deployment" || saved.groupMode === "containers") state.groupMode = saved.groupMode;
   if ($("group-mode")) $("group-mode").value = state.groupMode;
   if (saved.treeSel) state.treeSel = saved.treeSel;
-  if (typeof saved.c4Limit === "number") state.c4Limit = saved.c4Limit;
   if (saved.treeHidden && $("c4-tree")) {
     state.treeHidden = true;
     $("c4-tree").classList.add("hidden");
@@ -2313,7 +2241,6 @@ function wireControls() {
     if (ev.key === "+" || ev.key === "=") { zoomCanvas(1.2); }
     else if (ev.key === "-" || ev.key === "_") { zoomCanvas(1 / 1.2); }
     else if (ev.key === "0") { goHome(); }
-    else if (ev.key === "Delete" && state.renderer === "canvas") { removeFromView(); }
     else if (ev.key === "Escape" || ev.key === "Backspace") { zoomOut(); }
     else if (ev.key === "," || ev.key === ".") {
       // cycle the view type of the active aspect view on the canvas
@@ -2386,8 +2313,6 @@ function wireControls() {
   wireSplit();
   wireRendererToggle();
   wireCopyMermaid();
-  wireC4Level();
-  wireC4Limit();
   wireC4Zoom();
   $("export").addEventListener("click", exportGraph);
   if ($("bp_doc")) $("bp_doc").addEventListener("click", exportDocumentation);
@@ -3986,7 +3911,6 @@ function setGraph(graph) {
   state.validation = null;   // a new model invalidates the previous validation
   state.modelHash = null;    // and any hash from a previous reconstruction
   state.problemViolations = [];
-  state.viewHidden = new Set();
   renderProblems(null, []);
   buildTree();
   persistUi();
@@ -4708,24 +4632,19 @@ function render() {
   const isC4 = state.view === "c4" || !state.view;
   const crWrap = $("canvas-wrap");
   if (crWrap) {
-    // the aspect lens draws into the SVG canvas (like an aspect sub-tab), so the
-    // C4 renderer class must not hide it
-    const chrome = isC4 && !state.lens;
-    crWrap.classList.toggle("canvas-renderer", chrome && state.renderer === "canvas");
-    crWrap.classList.toggle("mermaid-renderer", chrome && state.renderer === "mermaid");
+    // the renderer class applies only to the C4 view (an aspect sub-tab and the
+    // aspect lens draw into the SVG canvas, which the class would hide)
+    crWrap.classList.toggle("mermaid-renderer", isC4 && !state.lens && state.renderer === "mermaid");
   }
   renderSplit();
   renderSeqFilters(state.view);
-  // R15: keep the view selector in sync with the model (rebuild when it changes)
-  const vsig = `${state.modelName || ""}|${((state.graph && state.graph.nodes) || []).length}`;
-  if (vsig !== state._viewsSig) { state._viewsSig = vsig; populateViewSelect(); }
-  // R16: the C4 pane is a **Mermaid** diagram (the notation the docs use) by default;
-  // the interactive canvas is the other option. The SVG renderer is only used for the
-  // aspect notations, which draw into #canvas below (the open aspect lens included).
+  // R16.4: the C4 pane is drawn by the SVG graph renderer by default; the Mermaid
+  // diagram is the alternative (the interactive canvas renderer was removed). The
+  // aspect lens draws into the SVG canvas either way, so handle it before the branch.
   if ((state.view === "c4" || !state.view) && !state.lens) {
     hideLensBar();
-    if (state.renderer === "canvas") { renderCanvas(); return; }
-    renderC4Mermaid(); return;
+    if (state.renderer === "mermaid") { renderC4Mermaid(); return; }
+    // otherwise fall through to the SVG graph renderer below
   }
   const crumb = $("breadcrumb");
   crumb.innerHTML = "";
@@ -4981,11 +4900,10 @@ function renderSeqFilters(aspect) {
   });
 }
 
-// R12: switch the C4 canvas between the SVG renderer (default) and the canvas
-// renderer (render2d.js). The canvas draws richer object cards; the hidden
-// `#canvas-mirror` keeps the graph in the DOM for accessibility and tests.
-// R16: render the active C4 view as a Mermaid diagram (the docs' notation). Falls
-// back to the Mermaid source when the (vendored) Mermaid library is unavailable.
+// R16: the C4 pane default renderer is the SVG graph; this renders the active C4
+// view as a Mermaid diagram (the docs' notation) instead. The hidden `#canvas-mirror`
+// keeps the view in the DOM for accessibility and tests. Falls back to the Mermaid
+// source when the (vendored) Mermaid library is unavailable.
 let _mermaidSeq = 0;
 let _mermaidCache = new Map();   // source → SVG, so a repeated view is not re-parsed/re-laid-out
 // R16.3: the Mermaid diagram follows the app theme — a dark background in dark mode,
@@ -5133,92 +5051,6 @@ function wireC4Zoom() {
   }, { passive: false });
 }
 
-function renderCanvas() {
-  const cv = $("canvas2d");
-  if (!cv || !window.C4Canvas) return;
-  window.C4Canvas.init(cv, $("canvas-mirror"));
-  const graph = state.graph || state.fullGraph || { nodes: [], edges: [] };
-  const positions = (state.layout && state.layout.positions) || {};
-  // R15: render the active Structurizr-style view (one C4 level + its scope
-  // boundary + connected externals). A drill-down or an explicit level still works.
-  const av = activeView(graph);
-  const lvl = state.c4Level > 0 ? state.c4Level : 0;
-  let vnodes, vedges, vscope;
-  if (state.c4Focus) {
-    const agg = computeAggregate(graph, 0, state.c4Focus);
-    vnodes = agg.nodes; vedges = agg.edges; vscope = agg.scope;
-  } else if (av) {
-    const ids = new Set(av.elements);
-    vnodes = (graph.nodes || []).filter((n) => ids.has(n.id));
-    vedges = (graph.edges || []).filter((e) => ids.has(e.source) && ids.has(e.target));
-    vscope = av.boundary || null;
-  } else if (lvl > 0) {
-    const agg = computeAggregate(graph, lvl, null);
-    vnodes = agg.nodes; vedges = agg.edges; vscope = null;
-  } else {
-    vnodes = graph.nodes || []; vedges = graph.edges || []; vscope = null;
-  }
-  window.C4Canvas.render({
-    nodes: vnodes, edges: vedges, scope: vscope, level: lvl,
-    zones: (av && av.zones) || null,
-    allNodes: graph.nodes || [],
-    hidden: state.viewHidden ? [...state.viewHidden] : [],
-    positions, selected: state.selected || null,
-    mode: state.c4Mode || "view", tag: state.c4Tag || "", focus: state.selected || null,
-    onSelect: (id) => { state.selected = id || null; if (id) openInspector(id); render(); },
-    onOpen: (id) => { const hasKids = (graph.nodes || []).some((n) => n.parent === id); if (hasKids) drillInto(id); else if (id) openInspector(id); },
-    onEmptyClick: (world) => {
-      if (state.pendingPlaceType) { createNodeAt(state.pendingPlaceType, world); return; }
-      state.selected = null;
-      closeInspector();
-    },
-    onConnect: (src, tgt) => addEdge(src, tgt),
-    onConnectNew: (src, world) => connectNew(src, world),
-    onMove: (id, x, y) => {
-      if (!state.layout) state.layout = { mode: "manual", layout: "", positions: {} };
-      state.layout.mode = "manual";
-      state.layout.positions = state.layout.positions || {};
-      state.layout.positions[id] = { x, y };
-      saveLayout();
-    },
-  });
-}
-
-// R15: views. Drilling descends one level: a software system → its container view,
-// a container → its component view (like navigating Structurizr views).
-function viewSelect() { return $("c4-view"); }
-
-function populateViewSelect() {
-  const sel = viewSelect();
-  if (!sel) return;
-  const graph = state.graph || state.fullGraph || { nodes: [], edges: [] };
-  const prev = state.c4View;
-  const groups = { systemLandscape: "Landscape", systemContext: "Context", container: "Container", component: "Component" };
-  sel.innerHTML = "";
-  const auto = document.createElement("option");
-  auto.value = "";
-  auto.textContent = "auto";
-  sel.appendChild(auto);
-  computeViews(graph).forEach((v) => {
-    if (!v.elements.length) return;
-    const opt = document.createElement("option");
-    opt.value = v.key;
-    opt.textContent = `${groups[v.type] || v.type} · ${v.title}`;
-    sel.appendChild(opt);
-  });
-  sel.value = prev && computeViews(graph).some((v) => v.key === prev) ? prev : "";
-  state.c4View = sel.value;
-}
-
-function setC4View(key) {
-  state.c4View = key || "";
-  state.c4Level = 0;
-  state.c4Focus = null;
-  const sel = viewSelect();
-  if (sel) sel.value = state.c4View;
-  render();
-}
-
 // R16: the view a diagram opens with when nothing is chosen — the first system's
 // container view (the C4 "L2"), else its context, else the landscape.
 function defaultView(graph) {
@@ -5229,187 +5061,12 @@ function defaultView(graph) {
     || views.find((v) => v.type === "systemLandscape") || views[0] || null;
 }
 
-function drillInto(id) {
-  if (!id) return;
-  const graph = state.graph || state.fullGraph || { nodes: [] };
-  const vs = computeViews(graph);
-  // R16.2: a System owns both a context and a container view (same scope). Drilling
-  // must descend to the container view, so never resolve a System to its own context.
-  const v = vs.find((x) => x.scope === id && x.type !== "systemContext") || vs.find((x) => x.scope === id);
-  if (v) { state.selected = id; setC4View(v.key); setStatus(`view: ${v.title}`, "ok"); return; }
-  state.c4Focus = id;
-  state.c4Level = 0;
-  state.selected = id;
-  render();
-}
-
-function drillUp() {
-  const graph = state.graph || state.fullGraph || { nodes: [] };
-  const byId = new Map((graph.nodes || []).map((n) => [n.id, n]));
-  const views = computeViews(graph);
-  const v = state.c4View && views.find((x) => x.key === state.c4View);
-  if (!v) { state.c4Focus = null; render(); return; }
-  let up = null;
-  if (v.type === "component") {
-    const cont = byId.get(v.scope);
-    const sys = cont && cont.parent;
-    up = views.find((x) => x.type === "container" && x.scope === sys);
-  } else if (v.type === "container") {
-    up = views.find((x) => x.type === "systemContext" && x.scope === v.scope);
-  }
-  setC4View(up ? up.key : "");
-}
-
-function wireC4Level() {
-  const sel = viewSelect();
-  if (sel) sel.addEventListener("change", () => setC4View(sel.value));
-  const up = $("c4-up");
-  if (up) up.addEventListener("click", () => drillUp());
-}
-
-// A3: the per-level element limit (top-N by size)
-function wireC4Limit() {
-  const sel = $("c4-limit");
-  if (!sel) return;
-  sel.value = String(state.c4Limit || 0);
-  sel.addEventListener("change", () => {
-    state.c4Limit = parseInt(sel.value, 10) || 0;
-    persistUi();
-    render();
-  });
-}
-
-// Del in the canvas renderer removes an element from the *view only* (the model
-// is unchanged); deleting from the model still goes through the inspector/gate.
-function removeFromView() {
-  if (!state.selected) return;
-  state.viewHidden = state.viewHidden || new Set();
-  state.viewHidden.add(state.selected);
-  state.selected = null;
-  setStatus("removed from view (the model is unchanged)", "ok");
-  render();
-}
-
-// R12 V2b: click a palette type, then click the canvas to place it (gate-checked).
-function buildPalette() {
-  const bar = $("c4-palette");
-  if (!bar || bar.dataset.built) return;
-  bar.dataset.built = "1";
-  ["Container", "Component", "Module", "System", "ExternalSystem", "Actor",
-   "Interface", "DataStore", "DataEntity", "Node", "Task", "State"].forEach((t) => {
-    const b = document.createElement("button");
-    b.className = "mini";
-    b.textContent = t;
-    b.dataset.type = t;
-    b.title = `add a ${t}`;
-    b.addEventListener("click", () => {
-      state.pendingPlaceType = state.pendingPlaceType === t ? null : t;
-      [...bar.children].forEach((c) => c.classList.toggle("active", c.dataset.type === state.pendingPlaceType));
-      setStatus(state.pendingPlaceType ? `click the canvas to place a ${t}` : "placement cancelled", "ok");
-    });
-    bar.appendChild(b);
-  });
-}
-
-function createNodeAt(type, world) {
-  const graph = state.graph || state.fullGraph;
-  if (!graph) return;
-  const root = (graph.nodes || []).find((n) => !n.parent) || null;
-  const parent = state.selected || state.focus || (root ? root.id : null);
-  const base = (state.modelName || "app").toLowerCase().replace(/[^a-z0-9]+/g, "-");
-  const id = `${type.toLowerCase()}://${base}/${type.toLowerCase()}-${Date.now().toString(36)}`;
-  applyCanvasEdit([{ op: "add_node", node: { id, type, name: type, parent, evidence: [] } }]).then(() => {
-    if (!state.layout) state.layout = { mode: "manual", layout: "", positions: {} };
-    state.layout.mode = "manual";
-    state.layout.positions = state.layout.positions || {};
-    state.layout.positions[id] = { x: Math.round(world.x), y: Math.round(world.y) };
-    saveLayout();
-    state.pendingPlaceType = null;
-    const bar = $("c4-palette");
-    if (bar) [...bar.children].forEach((c) => c.classList.remove("active"));
-    state.selected = id;
-    render();
-    if (state.renderer === "canvas") openInspector(id);
-  });
-}
-
-// R12 V2c: draw a connection from a card — to another card (edge) or to empty
-// space (a new node + edge). Wired to Alt+drag on the canvas.
-function addEdge(src, tgt) {
-  if (!src || !tgt || src === tgt) return;
-  applyCanvasEdit([{ op: "add_edge", edge: { source: src, target: tgt, type: "depends_on" } }]);
-}
-
-function connectNew(src, world) {
-  const graph = state.graph || state.fullGraph;
-  if (!graph) return;
-  const srcNode = (graph.nodes || []).find((n) => n.id === src);
-  const base = (state.modelName || "app").toLowerCase().replace(/[^a-z0-9]+/g, "-");
-  const id = `component://${base}/component-${Date.now().toString(36)}`;
-  applyCanvasEdit([
-    { op: "add_node", node: { id, type: "Component", name: "Component",
-                              parent: srcNode ? srcNode.parent : null, evidence: [] } },
-    { op: "add_edge", edge: { source: src, target: id, type: "depends_on" } },
-  ]).then(() => {
-    if (!state.layout) state.layout = { mode: "manual", layout: "", positions: {} };
-    state.layout.mode = "manual";
-    state.layout.positions = state.layout.positions || {};
-    state.layout.positions[id] = { x: Math.round(world.x), y: Math.round(world.y) };
-    saveLayout();
-    render();
-  });
-}
-
-window.__c4 = {
-  pending: () => state.pendingPlaceType,
-  place: (x, y) => createNodeAt(state.pendingPlaceType, { x, y }),
-  connect: (src, tgt) => addEdge(src, tgt),
-  connectNew: (src, x, y) => connectNew(src, { x, y }),
-  setMode: (mode, tag) => {
-    state.c4Mode = mode; state.c4Tag = tag || "";
-    if ($("c4-mode")) $("c4-mode").value = mode;
-    if ($("c4-tag")) $("c4-tag").value = state.c4Tag;
-    render();
-  },
-  select: (id) => { state.selected = id; render(); },
-  // R15: Structurizr-style views + drill-down
-  setView: (key) => setC4View(key),
-  drill: (id) => drillInto(id),
-  up: () => drillUp(),
-  views: () => {
-    const graph = state.graph || state.fullGraph || { nodes: [], edges: [] };
-    return computeViews(graph).map((v) => ({ key: v.key, type: v.type, scope: v.scope,
-      boundary: v.boundary, title: v.title, elements: v.elements.slice() }));
-  },
-  view: () => {
-    const graph = state.graph || state.fullGraph || { nodes: [], edges: [] };
-    const edgesOf = (keep) => (graph.edges || []).filter((e) => keep.has(e.source) && keep.has(e.target))
-      .map((e) => ({ source: e.source, target: e.target, type: e.type, count: 1 }));
-    if (state.c4Focus) {
-      const agg = computeAggregate(graph, 0, state.c4Focus);
-      return { view: null, scope: agg.scope || null, nodes: agg.nodes.map((n) => n.id),
-               edges: agg.edges.map((e) => ({ source: e.source, target: e.target, type: e.type, count: e.count || 1 })) };
-    }
-    const av = activeView(graph);
-    if (av) {
-      const keep = new Set(av.elements);
-      return { view: av.key, type: av.type, scope: av.boundary || null,
-               nodes: (graph.nodes || []).filter((n) => keep.has(n.id)).map((n) => n.id),
-               edges: edgesOf(keep) };
-    }
-    return { view: null, scope: null, nodes: (graph.nodes || []).map((n) => n.id), edges: edgesOf(new Set((graph.nodes || []).map((n) => n.id))) };
-  },
-  // G2: the C4 boundary boxes the canvas currently draws
-  groups: () => (window.C4Canvas && window.C4Canvas.boundaries ? window.C4Canvas.boundaries() : []),
-};
-
 function applyRenderer() {
-  buildPalette();
   // the renderer classes are (re)applied per view inside render()
   const btn = $("renderer-toggle");
   if (btn) {
-    btn.classList.toggle("active", state.renderer === "canvas");
-    btn.textContent = "▦ " + (state.renderer === "canvas" ? "Mermaid" : "canvas");
+    btn.classList.toggle("active", state.renderer === "mermaid");
+    btn.textContent = "▦ " + (state.renderer === "mermaid" ? "Mermaid" : "SVG");
   }
   render();
 }
@@ -5443,20 +5100,12 @@ function wireCopyMermaid() {
 function wireRendererToggle() {
   const btn = $("renderer-toggle");
   if (!btn) return;
-  btn.classList.toggle("active", state.renderer === "canvas");
-  btn.textContent = "▦ " + (state.renderer === "canvas" ? "Mermaid" : "canvas");
+  btn.classList.toggle("active", state.renderer === "mermaid");
+  btn.textContent = "▦ " + (state.renderer === "mermaid" ? "Mermaid" : "SVG");
   btn.addEventListener("click", () => {
-    state.renderer = state.renderer === "canvas" ? "mermaid" : "canvas";
+    state.renderer = state.renderer === "mermaid" ? "svg" : "mermaid";
     persistUi();
     applyRenderer();
-  });
-  if ($("c4-mode")) $("c4-mode").addEventListener("change", () => {
-    state.c4Mode = $("c4-mode").value;
-    if (state.renderer === "canvas") render();
-  });
-  if ($("c4-tag")) $("c4-tag").addEventListener("input", () => {
-    state.c4Tag = $("c4-tag").value.trim();
-    if (state.renderer === "canvas") render();
   });
 }
 

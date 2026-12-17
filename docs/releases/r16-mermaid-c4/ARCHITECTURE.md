@@ -27,18 +27,14 @@
   Mermaid создать узел с **сырым ключом** (`ncomponent___scan_ops_service`) — плоский список
   контейнеров превращался в поле нечитаемых прямоугольников. Теперь видятся оба конца, иначе
   ребро не рисуется.
-- **Два C4-рендера:** по умолчанию — Mermaid, второй — интерактивный canvas; переключатель `▦`
-  циклится **mermaid ↔ canvas** (`?renderer=mermaid|canvas`; legacy `?renderer=svg` маппится в
-  `mermaid`). Пользовательский C4-SVG-режим **удалён** (R16.4): SVG остаётся только рендером
-  нотаций аспектов (ER/BPMN/state/tree/table/sequence), которые рисуются в `#canvas` независимо
-  от `state.renderer`. Fallthrough вида C4 на SVG-рендер убран из `render()`.
-- **Класс рендера — только для вида C4.** `render()` включает `mermaid-renderer`/`canvas-renderer`
-  лишь для C4 (и не включает, когда активен аспектный линз), поэтому аспектная под-вкладка
-  рисуется в **видимый** SVG-канвас, а не в скрытый `.mermaid-renderer #canvas{display:none}`
-  со «застывшим» C4 поверх.
-- **Аспектный линз не зависит от C4-рендера (R16.4).** `render()` проверяет `state.lens` до
-  C4-ветки, поэтому линз (`drawLens`) рисуется в SVG-канвас и в режимах mermaid/canvas; при
-  закрытии линза-бар скрывается (`hideLensBar()`). Раньше ранний `return` C4 пропускал линз.
+- **C4-рендер по умолчанию — SVG-граф**, альтернатива — **Mermaid** (`?renderer=svg|mermaid`;
+  переключатель `▦ SVG ↔ Mermaid`, legacy `canvas`→`svg`). **R16.4: интерактивный canvas-рендер
+  C4 (`render2d.js`, палитра `#c4-palette`, `window.__c4`/`C4Canvas`, `#c4-view`/`#c4-limit`)
+  удалён** — он оказался «неработоспособным», а SVG-граф вернули как основной. SVG рисует и
+  нотации аспектов. Навигация по уровням C4 — `#lvl-up`/`#lvl-down`/`#level-jump`.
+- **Класс рендера — только для вида C4.** `render()` включает `mermaid-renderer` лишь для C4
+  (и не включает при открытом аспектном линзе), поэтому аспектная под-вкладка рисуется в
+  **видимый** SVG-канвас, а не в скрытый `.mermaid-renderer #canvas{display:none}` со «застывшим» C4 поверх.
 - a11y-зеркало (`#canvas-mirror`) перечисляет узлы/зоны/связи.
 - **Дрилл System → контейнеры, а не контекст.** `drillInto` пропускает `systemContext`, чтобы
   двойной клик по System открывал его container-вид (иначе находился контекстный вид с тем же scope).
@@ -59,9 +55,8 @@
   вертикального скролла, перерисовываем TB — остаётся более «портретная» раскладка (`R16.2`).
 - **Масштаб работает**: контролы `− / % / + / fit` и `Ctrl/⌘+колесо`; `fit` возвращает ширину окна.
 - **Один источник цвета на все рендеры.** `window.C4_PALETTE` — единственная таблица
-  «kind → цвет»; SVG берёт её напрямую, канвас — через `colorOf`/`typeColor`, а Mermaid
-  `classDef`-заливки выводятся из неё (`_tint`/`_shade`). Один и тот же элемент больше
-  не меняет цвет при переключении рендера.
+  «kind → цвет»; SVG берёт её напрямую, а Mermaid `classDef`-заливки выводятся из неё
+  (`_tint`/`_shade`). Один и тот же элемент больше не меняет цвет при переключении рендера.
 - **Ограничение набора на уровне (A3).** Контрол `#c4-limit` (all/8/12/16/24) каппит элементы C4-уровня **топ-N по размеру** (число детей, затем имя), сохраняя scope-рамку и внешние — плотный уровень не превращается в «кашу».
 - **Процессы → Mermaid `sequenceDiagram` (R16.3).** Вид «Processes» (mode `sequence`) рендерится Mermaid-`sequenceDiagram` (`toMermaidSequence`: участники = концы call/flow-рёбер, сообщения = рёбра, фильтр from/to) в общий host `#c4-mermaid` (тема/зум); `interface`-sequence остаётся SVG.
 - **Экспорт `.mmd` / «copy mermaid» (R16.3).** Кнопка `⧉ mermaid` копирует исходник активного C4-вида в буфер и скачивает `<view>.mmd` (fallback на C4-исходник, если диаграмма ещё не отрендерена).
@@ -90,27 +85,14 @@
 - API: `PRJ a model shared under a normalized name survives another project's delete`
   (guard удаления сравнивает имена через `_safe_name`).
 - Браузер (`runPaletteSource`): `R16.2 the kind→colour palette is a single shared source`,
-  `R16.2 the Mermaid classDefs derive from the shared palette`,
-  `R16.2 the canvas paints with the shared palette`.
+  `R16.2 the Mermaid classDefs derive from the shared palette`.
 - Браузер (`runMermaidTheme`): `R16.3 the Mermaid container fill is dark in dark mode`,
   `R16.3 the Mermaid container fill is light in light mode`.
-- Браузер (`runC4Limit`): `A3 all elements are shown by default`, `A3 the per-level limit caps the elements shown`, `A3 clearing the limit restores all elements`.
 - Браузер (`runMermaidSequence`): `R16.3 the process sequence renders as a Mermaid diagram`,
   `R16.3 the process sequence uses a sequenceDiagram source`, `R16.3 "copy mermaid" exports the process sequenceDiagram`.
 - Браузер (`runMermaidExport`): `R16.3 the active C4 view has a Mermaid source`,
   `R16.3 "copy mermaid" exports a .mmd file`, `R16.3 the export status is reported`.
-- **R16.4 — тесты C4 переведены на canvas-рендер.** После удаления C4-SVG прикладные C4-тесты
-  (`runDemo`, `runAspects`, `runViews`, `runVisualEdit`, `runSliceView`, `runInspector`, `runLens`,
-  `runPolish`, `runProjects`, `runCanvasLayout`, `runC4Notation`, `runSynthesis`, `runWindowsNav`,
-  `runNavLayers`, `runSpread`, `runBottomPanel`, `runProjectManage`, `runSplit`, `runLive` и др.)
-  загружают `?renderer=canvas` и проверяют C4 через интерактивный канвас: DOM-зеркало
-  `#canvas-mirror .mirror-node`/`.mirror-boundary`, программный API `window.__c4`
-  (`view/views/drill/up/select/setView`) и `window.C4Canvas` (`hitTest/layout/boundaries/state/setZoom`).
-  SVG-only поведение старого C4-рендера (breadcrumb, `#lvl-up/down`, `#level-jump`, SVG-камера
-  `#zoom-in/reset`, `#src-*`-фильтр на C4) больше не проверяется для C4; навигация C4 — это
-  селектор видов `#c4-view` + дрилл, зум — колесо/`C4Canvas`. Нотации аспектов по-прежнему
-  проверяются в `#canvas` (ER/BPMN/state/tree/table/sequence), т.к. аспекты рисуются в SVG.
-- Сквозной e2e: `bash tests/run_e2e.sh` → **PASS** (API 307/307, браузер 316/316).
+- Сквозной e2e: `bash tests/run_e2e.sh` → **PASS** (API 307/307, браузер 321/321).
 
 ## 5. Дальше
 

@@ -188,25 +188,8 @@
       <div class="edit-toolbar">
         <button id="add-node" class="mini" title="add a node to the current level">＋</button>
         <button id="split-toggle" class="mini" title="show a second aspect pane (split view)">⫽ split</button>
-        <button id="renderer-toggle" class="mini" title="switch between the Mermaid diagram and the interactive canvas">▦ canvas</button>
+        <button id="renderer-toggle" class="mini" title="switch between the SVG graph and the Mermaid diagram">▦ SVG</button>
         <button id="copy-mermaid" class="mini" title="copy the current C4 Mermaid source and save it as .mmd">⧉ mermaid</button>
-        <select id="c4-mode" class="mini mode-control" title="canvas view mode: dependencies / flows / tags / current↔future">
-          <option value="view">view</option>
-          <option value="dependencies">dependencies</option>
-          <option value="flows">flows</option>
-          <option value="tags">tags</option>
-          <option value="future">current↔future</option>
-        </select>
-        <input id="c4-tag" class="mini mode-control" type="text" placeholder="tag" title="highlight elements with this tag" />
-        <select id="c4-view" class="mini mode-control" title="Structurizr-style view: one C4 level per diagram (Landscape / Context / Container / Component)"></select>
-        <select id="c4-limit" class="mini mode-control" title="limit the elements shown per C4 level (top-N by size) so a dense level stays readable">
-          <option value="0">all</option>
-          <option value="8">≤ 8</option>
-          <option value="12">≤ 12</option>
-          <option value="16">≤ 16</option>
-          <option value="24">≤ 24</option>
-        </select>
-        <button id="c4-up" class="mini mode-control" title="up one level (parent view)">↑ up</button>
         <span id="c4-zoom" class="zoom-controls">
           <button id="c4-zoom-out" class="mini" title="zoom out">−</button>
           <span id="c4-zoom-val" class="zoom-val">100%</span>
@@ -231,9 +214,7 @@
       <div id="tree-resize" class="resize-x" title="drag to resize the tree"></div>
       <div id="canvas-wrap" class="canvas-wrap">
         <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
-        <canvas id="canvas2d" class="canvas2d" aria-hidden="true"></canvas>
         <div id="c4-mermaid" class="c4-mermaid" aria-label="C4 diagram"></div>
-        <div id="c4-palette" class="c4-palette" aria-label="add element"></div>
         <div id="canvas-mirror" class="sr-only" aria-hidden="true"></div>
         <div id="empty" class="empty">Run a reconstruction to render the graph.</div>
         <div id="popover" class="popover hidden">
@@ -612,6 +593,5 @@
 
   <script src="/vendor/mermaid.min.js"></script>
   <script src="/app.js"></script>
-  <script src="/render2d.js"></script>
 </body>
 </html>
