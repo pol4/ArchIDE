@@ -3417,6 +3417,32 @@ function seqData(graph) {
   return { byId, ops, edges, labels };
 }
 
+// R16.3: the process/interface sequence as a Mermaid `sequenceDiagram` (the notation
+// the MLScan docs use for processes). Participants are the edge endpoints, messages
+// are the call/flow edges; the optional from/to filter matches the SVG sequence.
+function toMermaidSequence(graph, filter) {
+  const { ops, edges, labels } = seqData(graph);
+  const sel = filter || { from: "", to: "" };
+  const shown = edges.filter((e) => (!sel.from || e.source === sel.from || e.target === sel.from)
+    && (!sel.to || e.source === sel.to || e.target === sel.to));
+  const ids = new Set();
+  shown.forEach((e) => { ids.add(e.source); ids.add(e.target); });
+  if (!ids.size) return "";
+  const clean = (s, n) => String(s == null ? "" : s).replace(/[:\r\n]+/g, " ").trim().slice(0, n);
+  const names = [...labels.entries()].filter(([id]) => ids.has(id))
+    .sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+  const alias = new Map();
+  const lines = ["sequenceDiagram"];
+  names.forEach(([id, name], i) => { const a = "P" + i; alias.set(id, a); lines.push(`  participant ${a} as ${clean(name, 40) || a}`); });
+  shown.forEach((e) => {
+    const from = alias.get(e.source), to = alias.get(e.target);
+    if (!from || !to) return;
+    const own = ops.get(e.target);
+    lines.push(`  ${from}->>${to}: ${clean(own && own.length ? own[0] : e.type, 60) || "msg"}`);
+  });
+  return lines.join("\n");
+}
+
 function rSequence(aspect, graph, nodes) {
   const { byId, ops, edges, labels } = seqData(graph);
   const names = [...labels.entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1])));
@@ -4702,6 +4728,12 @@ function render() {
         empty.style.display = "flex";
         return;
       }
+      // R16.3: the *process* sequence renders as a Mermaid sequenceDiagram (the
+      // notation the MLScan docs use); the interface sequence keeps the SVG view.
+      if (state.view === "process" && mode === "sequence") {
+        const src = toMermaidSequence(full, state.awinSeq && state.awinSeq[state.view]);
+        if (src) { renderAspectMermaid(src); return; }
+      }
       drawCanvasNotation(state.view, mode, full, aspectNodes, empty);
       return;
     }
@@ -4992,6 +5024,34 @@ function renderC4Mermaid() {
       if (svgViewAspect(svg2) < svgViewAspect(svg)) done(svg2, tb); else done(svg, lr);
     }).catch(() => done(svg, lr));
   }).catch(() => { if (seq === state._c4Seq) host.innerHTML = `<pre class="mermaid-src">${esc(lr)}</pre>`; });
+}
+
+// R16.3: render an aspect Mermaid diagram (the process/interface sequenceDiagram)
+// into the shared `#c4-mermaid` host, reusing the C4 theme/zoom/CSS.
+async function renderAspectMermaid(source) {
+  const host = $("c4-mermaid");
+  const wrap = $("canvas-wrap");
+  if (!host) return;
+  host.dataset.mermaid = source;
+  if (wrap) wrap.classList.add("mermaid-renderer");
+  const empty = $("empty");
+  if (empty) empty.style.display = "none";
+  const esc = (s) => String(s).replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
+  if (!window.mermaid || !window.mermaid.render) { host.innerHTML = `<pre class="mermaid-src">${esc(source)}</pre>`; return; }
+  const seq = (state._c4Seq = (state._c4Seq || 0) + 1);
+  try {
+    window.mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: mermaidTheme(),
+                                flowchart: { curve: "basis", htmlLabels: false, useMaxWidth: true },
+                                sequence: { useMaxWidth: true, wrap: true } });
+  } catch (e) { /* the render below falls back to the source */ }
+  try {
+    const svg = await renderMermaidSvg(source);
+    if (seq !== state._c4Seq) return;
+    host.innerHTML = svg;
+    applyC4Zoom();
+  } catch (e) {
+    host.innerHTML = `<pre class="mermaid-src">${esc(source)}</pre>`;
+  }
 }
 
 function svgViewAspect(svg) {
