@@ -1471,6 +1471,37 @@ async function runTraceability(browser) {
   await page.close();
 }
 
+async function runTreeMultiRoot(browser) {
+  // R17.7/C10: a real model has several roots (the System plus external systems).
+  // The tree must cover them all — before, it rendered only the first rootless node.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const g = { nodes: [
+    { id: 'external://mr/ext', type: 'ExternalSystem', name: 'Ext', parent: null, evidence: ['a'] },
+    { id: 'sys://mr', type: 'System', name: 'MR', parent: null, evidence: ['a'] },
+    { id: 'container://mr/a', type: 'Container', name: 'A', parent: 'sys://mr', evidence: ['a'] },
+    { id: 'component://mr/a/x', type: 'Component', name: 'X', parent: 'container://mr/a', evidence: ['a'] },
+  ], edges: [] };
+  await fetch(`${BASE}/api/models/treemultiroot`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: g }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'treemultiroot');
+  await sleep(300);
+
+  const items = await page.$$eval('#tree-body .tree-item', (els) => els.map((e) => e.dataset.node));
+  check('R17.7 the entity tree covers every root (System hierarchy + externals)',
+    items.includes('sys://mr') && items.includes('container://mr/a') && items.includes('component://mr/a/x')
+    && items.includes('external://mr/ext'),
+    JSON.stringify(items));
+  await page.close();
+}
+
 async function runArchitectPanel(browser) {
   // Ф8/ARCHITECT_GUIDE: the workflow operations are available in the UI
   await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
@@ -4309,7 +4340,7 @@ async function runLive(browser) {
       ['runSequenceView', runSequenceView], ['runNotations', runNotations],
       ['runWindowsNav', runWindowsNav], ['runC4LevelView', runC4LevelView], ['runC4TreeNav', runC4TreeNav],
       ['runTopRow', runTopRow], ['runTrustChain', runTrustChain], ['runEditGrammar', runEditGrammar],
-      ['runTraceability', runTraceability],
+      ['runTraceability', runTraceability], ['runTreeMultiRoot', runTreeMultiRoot],
       ['runArchitectPanel', runArchitectPanel], ['runLayout', runLayout], ['runInspector', runInspector],
       ['runLens', runLens], ['runAgentPanel', runAgentPanel], ['runPalette', runPalette],
       ['runPolish', runPolish], ['runProjects', runProjects], ['runTemplates', runTemplates],

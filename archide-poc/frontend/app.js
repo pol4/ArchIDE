@@ -5363,9 +5363,16 @@ function buildTree() {
     if (!kids.has(n.parent)) kids.set(n.parent, []);
     kids.get(n.parent).push(n);
   });
-  const root = nodes.find((n) => !n.parent);
+  // R17.7/C10: a real model may have several roots (the System plus external
+  // systems / aspect roots). Show them all — the System first — so the tree covers
+  // the whole model, not just the first rootless node.
+  const roots = nodes.filter((n) => !n.parent)
+    .sort((a, b) => (a.type === "System" ? -1 : b.type === "System" ? 1 : 0));
+  const CAP = 600;
+  let shown = 0;
   const add = (node, depth) => {
-    if (!node || depth > 3) return;
+    if (!node || depth > 3 || shown >= CAP) return;
+    shown += 1;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "tree-item" + (state.selected === node.id ? " active" : "");
@@ -5381,7 +5388,7 @@ function buildTree() {
       .slice(0, 80)
       .forEach((k) => add(k, depth + 1));
   };
-  add(root, 0);
+  roots.forEach((r) => add(r, 0));
 }
 
 // ---------------------------------------------------------------------------
