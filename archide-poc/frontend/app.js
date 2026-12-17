@@ -761,12 +761,14 @@ function logMeta(meta) {
 
 // ------------------------------------------------------------------ init
 
-// ?renderer=svg|canvas forces the renderer for this load (used to pin a renderer
-// without touching persisted settings; the demo path skips restoreUi).
+// ?renderer=mermaid|canvas forces the renderer for this load (used to pin a renderer
+// without touching persisted settings; the demo path skips restoreUi). The legacy
+// `svg` value maps to the default (the SVG C4 renderer was removed).
 function applyRendererParam() {
   try {
     const rp = new URLSearchParams(location.search).get("renderer");
-    if (rp === "svg" || rp === "canvas" || rp === "mermaid") state.renderer = rp;
+    if (rp === "canvas" || rp === "mermaid") state.renderer = rp;
+    else if (rp === "svg") state.renderer = "mermaid";
   } catch (e) { /* ignore */ }
 }
 
@@ -1372,7 +1374,7 @@ function persistUi() {
       theme: document.documentElement.dataset.theme || "dark",
       view: state.view || "c4",
       workspace: state.workspace || "study",
-      renderer: state.renderer || "svg",
+      renderer: state.renderer || "mermaid",
       canvasMode: state.canvasMode || {},
       groupMode: state.groupMode || "containers",
       treeHidden: !!state.treeHidden,
@@ -1401,7 +1403,7 @@ async function restoreUi() {
   if (typeof saved.levelsUp === "number") state.levelsUp = saved.levelsUp;
   if (typeof saved.view === "string" && VIEW_TABS.includes(saved.view)) state.view = saved.view;
   if (WS_SECTIONS[saved.workspace]) state.workspace = saved.workspace;
-  if (saved.renderer === "canvas" || saved.renderer === "svg" || saved.renderer === "mermaid") state.renderer = saved.renderer;
+  if (saved.renderer === "canvas" || saved.renderer === "mermaid") state.renderer = saved.renderer;
   applyRendererParam();
   applyWorkspace();
   if (saved.canvasMode) state.canvasMode = saved.canvasMode;
@@ -4706,20 +4708,24 @@ function render() {
   const isC4 = state.view === "c4" || !state.view;
   const crWrap = $("canvas-wrap");
   if (crWrap) {
-    crWrap.classList.toggle("canvas-renderer", isC4 && state.renderer === "canvas");
-    crWrap.classList.toggle("mermaid-renderer", isC4 && state.renderer === "mermaid");
+    // the aspect lens draws into the SVG canvas (like an aspect sub-tab), so the
+    // C4 renderer class must not hide it
+    const chrome = isC4 && !state.lens;
+    crWrap.classList.toggle("canvas-renderer", chrome && state.renderer === "canvas");
+    crWrap.classList.toggle("mermaid-renderer", chrome && state.renderer === "mermaid");
   }
   renderSplit();
   renderSeqFilters(state.view);
   // R15: keep the view selector in sync with the model (rebuild when it changes)
   const vsig = `${state.modelName || ""}|${((state.graph && state.graph.nodes) || []).length}`;
   if (vsig !== state._viewsSig) { state._viewsSig = vsig; populateViewSelect(); }
-  // R16: the C4 pane defaults to a **Mermaid** diagram (the notation the docs use);
-  // the interactive canvas and the SVG remain selectable. The SVG also draws the
-  // aspect notations, so it stays the fallback for everything else.
-  if (state.view === "c4" || !state.view) {
-    if (state.renderer === "mermaid") { renderC4Mermaid(); return; }
+  // R16: the C4 pane is a **Mermaid** diagram (the notation the docs use) by default;
+  // the interactive canvas is the other option. The SVG renderer is only used for the
+  // aspect notations, which draw into #canvas below (the open aspect lens included).
+  if ((state.view === "c4" || !state.view) && !state.lens) {
+    hideLensBar();
     if (state.renderer === "canvas") { renderCanvas(); return; }
+    renderC4Mermaid(); return;
   }
   const crumb = $("breadcrumb");
   crumb.innerHTML = "";
@@ -5403,7 +5409,7 @@ function applyRenderer() {
   const btn = $("renderer-toggle");
   if (btn) {
     btn.classList.toggle("active", state.renderer === "canvas");
-    btn.textContent = "▦ " + ({ mermaid: "canvas", canvas: "SVG", svg: "Mermaid" }[state.renderer] || "canvas");
+    btn.textContent = "▦ " + (state.renderer === "canvas" ? "Mermaid" : "canvas");
   }
   render();
 }
@@ -5438,9 +5444,9 @@ function wireRendererToggle() {
   const btn = $("renderer-toggle");
   if (!btn) return;
   btn.classList.toggle("active", state.renderer === "canvas");
-  btn.textContent = "▦ " + ({ mermaid: "canvas", canvas: "SVG", svg: "Mermaid" }[state.renderer] || "canvas");
+  btn.textContent = "▦ " + (state.renderer === "canvas" ? "Mermaid" : "canvas");
   btn.addEventListener("click", () => {
-    state.renderer = state.renderer === "mermaid" ? "canvas" : state.renderer === "canvas" ? "svg" : "mermaid";
+    state.renderer = state.renderer === "canvas" ? "mermaid" : "canvas";
     persistUi();
     applyRenderer();
   });
