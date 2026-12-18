@@ -43,6 +43,14 @@ R17.1–R17.3: C4-уровень для обоих рендеров + правк
      **100% evidence** (942/942), 0 ошибок и 0 предупреждений валидатора, ~9 мин; аспекты покрыты
      (Operation/Interface/Data/States/Process/NFR/…). Следующее: MLScan/целевой репозиторий и
      сравнение полноты.
+   - ✅ **Целевой репозиторий `pol4/SandAI-Alauda`** (AISandBox MVP4; 2115 файлов, Python/TS/YAML):
+     live-реконструкция → **валидный граф 3085 узлов / 2870 рёбер**, **100% evidence**, 0 ошибок/предупреждений
+     (~20 мин). Аспекты: interface (1733 Operation + 202 Interface + 36 Message), data (140 DataEntity +
+     79 Attribute + 31 DataStore + 31 SchemaRef), behavior (124 State + 126 Transition + 116 Event +
+     28 StateMachine), quality (212 Constraint + 29 NFR + 23 SLO), access (23 Policy). UI держит нагрузку:
+     C4 7 контейнеров → 27 компонентов, дерево 600 пунктов, крупные нотации ограничены (C10).
+     **Наблюдение:** структурный каркас тонкий (1 System / 7 Container / 27 Component) при богатых
+     аспектах → следующий шаг — усилить детекцию структуры (C10/C11) и сверить с `Arch/` репозитория.
 10. 🚧 **Многоуровневость и читаемость крупных диаграмм.** `group`/уровни для MLScan, чтобы L3 не был
     «кашей».
     - ✅ **Ограничение крупной нотации** (`renderNotationInto`, `NOTATION_CAP=60`): аспект с сотнями
