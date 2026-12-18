@@ -5373,6 +5373,10 @@ function navigateToNode(id) {
   setStatus(`selected ${node.name || node.id}`, "ok");
 }
 
+// C10: structural (C4 backbone) node types — the entity tree lists these first, so
+// the backbone is not buried under the aspect nodes anchored to the same parent.
+const TREE_STRUCT = new Set(["System", "Container", "Component", "Module", "Actor", "ExternalSystem"]);
+
 function buildTree() {
   const body = $("tree-body");
   if (!body) return;
@@ -5410,7 +5414,12 @@ function buildTree() {
     body.appendChild(btn);
     (kids.get(node.id) || [])
       .slice()
-      .sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)))
+      .sort((a, b) => {
+        // C10: surface the structural backbone first — a real model's System carries
+        // hundreds of aspect nodes anchored to it
+        const sa = TREE_STRUCT.has(a.type) ? 0 : 1, sb = TREE_STRUCT.has(b.type) ? 0 : 1;
+        return sa - sb || String(a.name || a.id).localeCompare(String(b.name || b.id));
+      })
       .slice(0, 80)
       .forEach((k) => add(k, depth + 1));
   };

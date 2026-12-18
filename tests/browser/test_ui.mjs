@@ -1535,6 +1535,34 @@ async function runBigAspectBound(browser) {
   await page.close();
 }
 
+async function runTreeOrder(browser) {
+  // C10: on a real model the System carries hundreds of aspect nodes anchored to it;
+  // the C4 entity tree must surface the structural backbone (System/Container/…) first.
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const g = { nodes: [
+    { id: 'sys://to', type: 'System', name: 'TO', parent: null, evidence: ['a'] },
+    { id: 'req://to/aaa', type: 'Requirement', name: 'AAA', parent: 'sys://to', evidence: ['a'] },
+    { id: 'container://to/z', type: 'Container', name: 'Zed', parent: 'sys://to', evidence: ['a'] },
+  ], edges: [] };
+  await fetch(`${BASE}/api/models/treeorder`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: g }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'treeorder');
+  await sleep(300);
+  const items = await page.$$eval('#tree-body .tree-item', (els) => els.map((e) => e.dataset.node));
+  check('C10 the entity tree lists the structural backbone first',
+    items.indexOf('container://to/z') >= 0 && items.indexOf('container://to/z') < items.indexOf('req://to/aaa'),
+    JSON.stringify(items));
+  await page.close();
+}
+
 async function runArchitectPanel(browser) {
   // Ф8/ARCHITECT_GUIDE: the workflow operations are available in the UI
   await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
@@ -4371,9 +4399,10 @@ async function runLive(browser) {
       ['runGenerate', runGenerate], ['runSliceView', runSliceView], ['runExportImport', runExportImport],
       ['runAspectViews', runAspectViews], ['runAspectRenderer', runAspectRenderer],
       ['runSequenceView', runSequenceView], ['runNotations', runNotations],
-      ['runWindowsNav', runWindowsNav], ['runC4LevelView', runC4LevelView], ['runC4TreeNav', runC4TreeNav],
+      ['runWindowsNav', runWindowsNav],       ['runC4LevelView', runC4LevelView], ['runC4TreeNav', runC4TreeNav],
       ['runTopRow', runTopRow], ['runTrustChain', runTrustChain], ['runEditGrammar', runEditGrammar],
       ['runTraceability', runTraceability], ['runTreeMultiRoot', runTreeMultiRoot], ['runBigAspectBound', runBigAspectBound],
+      ['runTreeOrder', runTreeOrder],
       ['runArchitectPanel', runArchitectPanel], ['runLayout', runLayout], ['runInspector', runInspector],
       ['runLens', runLens], ['runAgentPanel', runAgentPanel], ['runPalette', runPalette],
       ['runPolish', runPolish], ['runProjects', runProjects], ['runTemplates', runTemplates],
