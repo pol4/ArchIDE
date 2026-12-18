@@ -80,12 +80,15 @@ R17.1–R17.3: C4-уровень для обоих рендеров + правк
        файлы до `src/`. Теперь **структурные манифесты (build + k8s-workload yaml) собираются первыми**,
        не отсекаясь лимитом — `rngpt-frontend/backend` (Deployment под `src/rn-gpt`) попадают в граф.
        Тест `R11/A2.4 collect_files keeps structural manifests past the byte cap`.
-     - ✅ **Итог сверки (перепрогон v7):** **3094 узла / 2803 ребра**, 100% evidence; покрытие эталона
-       **18/19** — `rngpt-frontend/backend` и `av-fetch` найдены (фиксы multi-doc и сохранения
-       `InfraResource`); sidecars/batch (av-fetch, vault-init, redpanda-topics, openbao-autounseal,
-       clickhouse-audit-sink, node-egress-proxy, ws-migrate, … — **30 узлов**) живут в представлении
-       **Deployment** (`InfraResource`), а не в C4. Единственный неуловимый — **`admin-ui`**: в
-       репозитории он только как ссылки (`Service`/`Gateway`/`ConfigMap`), без `kind: Deployment`.
+     - ✅ **Маршрутные сервисы — из Gateway/HTTPRoute `backendRefs`:** `admin-ui` в репозитории только
+       как ссылка (Gateway backendRef + ConfigMap + код), без workload — теперь такие `backendRefs`
+       (inline и блок) дают C4-контейнеры. Тест `R11/A2 seed derives route-facing services from Gateway
+       backendRefs`.
+     - ✅ **Итог сверки (перепрогон v8):** **3129 узлов / 2884 рёбра**, 100% evidence; покрытие эталона
+       `Arch/ARCH_Overview.md` — **19/19, пропусков нет**. C4 — 68 контейнеров, sidecars/batch — **27
+       узлов `InfraResource`** в представлении Deployment. Все находки (`rngpt-*`, `av-fetch`,
+       `admin-ui`) закрыты фиксами multi-doc, backendRefs, сохранения `InfraResource` и приоритетного
+       сбора манифестов.
 10. 🚧 **Многоуровневость и читаемость крупных диаграмм.** `group`/уровни для MLScan, чтобы L3 не был
     «кашей».
     - ✅ **Ограничение крупной нотации** (`renderNotationInto`, `NOTATION_CAP=60`): аспект с сотнями
