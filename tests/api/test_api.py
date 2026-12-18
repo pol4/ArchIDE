@@ -305,13 +305,16 @@ def main() -> int:
         {"id": "sys://x", "type": "System", "name": "X", "parent": None, "evidence": []},
         {"id": "container://x/agent-broker", "type": "Container", "name": "agent-broker", "parent": "sys://x", "evidence": ["deploy/ab.yaml"]},
         {"id": "container://x/orch", "type": "Container", "name": "orch", "parent": "sys://x", "evidence": ["deploy/orch.yaml"]},
+        {"id": "infraresource://x/nightly", "type": "InfraResource", "name": "nightly-job", "parent": "sys://x", "evidence": ["deploy/nightly.yaml"]},
     ], "edges": []}
     _merged, _added = _runner._merge_seed_floor(_g, _seed)
     _cnames = {n["name"] for n in _merged["nodes"] if n["type"] == "Container"}
+    _inames = {n["name"] for n in _merged["nodes"] if n["type"] == "InfraResource"}
     check("R11/A2.4 the deterministic seed floor is kept (deduped by name) through the base pass",
-          _added == 1 and "orch" in _cnames and "agent-broker" not in _cnames
-          and all(n.get("parent") == "system://x" for n in _merged["nodes"] if n.get("type") == "Container"),
-          f"added={_added} names={sorted(_cnames)}")
+          _added == 2 and "orch" in _cnames and "agent-broker" not in _cnames
+          and "nightly-job" in _inames
+          and all(n.get("parent") == "system://x" for n in _merged["nodes"] if n["type"] in ("Container", "InfraResource")),
+          f"added={_added} containers={sorted(_cnames)} infra={sorted(_inames)}")
 
     # R11/A2.4 - structural manifests survive the byte cap in collect_files
     from backend.context import collect_files as _cf
