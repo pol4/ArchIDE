@@ -87,7 +87,7 @@ def _k8s_workloads(files) -> list[tuple[str, str]]:
         if not kind or kind.group(1).lower() not in _K8S_WORKLOAD_KINDS:
             continue
         name = _NAME_LINE.search(text, kind.end())
-        if name:
+        if name and "{" not in name.group(1) and "$" not in name.group(1):
             out.append((name.group(1), path))
     return out
 

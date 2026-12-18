@@ -278,12 +278,13 @@ def main() -> int:
         {"path": "deploy/api.yaml", "content": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: svc-api\n"},
         {"path": "deploy/worker.yaml", "content": "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: svc-worker\n"},
         {"path": "deploy/notes.md", "content": "kind: Deployment\n  name: not-a-yaml\n"},
+        {"path": "deploy/helm/templates/db.yaml", "content": "kind: Deployment\nmetadata:\n  name: {{ .Release.Name }}-db\n"},
     ]})
     kg = r.get("graph") or {}
     knames = {n.get("name") for n in kg.get("nodes", []) if n.get("type") == "Container"}
     check("R11/A2 seed derives containers from Kubernetes workloads",
           st == 200 and {"svc-api", "svc-worker"} <= knames
-          and "not-a-yaml" not in knames
+          and "not-a-yaml" not in knames and "{{" not in knames
           and all(n.get("evidence") for n in kg.get("nodes", []) if n.get("type") == "Container")
           and r["validation"]["ok"] is True, f"{st} {sorted(knames)}")
 

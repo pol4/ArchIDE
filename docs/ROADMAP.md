@@ -59,6 +59,10 @@ R17.1–R17.3: C4-уровень для обоих рендеров + правк
        после базового прохода недостающие контейнеры сида догибаются в граф (дедуп по имени, под System
        графа). Тест `R11/A2.4 the deterministic seed floor is kept through the base pass`. Заодно: для
        reasoning-моделей `max_tokens` оставлять незаданным (0) — иначе `empty LLM response`.
+     - ✅ **Эффект (перепрогон v3, `SandAI-Alauda`):** C4-каркас **7 → 46 контейнеров** — появились
+       реальные сервисы (Hermes runtime, agent-broker, guardrails, workspace, llm-guard/dns-guard,
+       devorch, scanner-staging, tetragon, …); граф **3305 узлов / 3037 рёбер**, 100% evidence, 0 ошибок
+       (v1/v2 были 3085/2870). Прочее: Helm-шаблоны `name: {{…}}` больше не дают контейнеров.
 10. 🚧 **Многоуровневость и читаемость крупных диаграмм.** `group`/уровни для MLScan, чтобы L3 не был
     «кашей».
     - ✅ **Ограничение крупной нотации** (`renderNotationInto`, `NOTATION_CAP=60`): аспект с сотнями
