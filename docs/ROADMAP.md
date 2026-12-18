@@ -4,7 +4,7 @@
 Сквозное правило (см. [`../AGENTS.md`](../AGENTS.md)): **тесты до реализации → `bash tests/run_e2e.sh` PASS →
 `docs/RELEASES.md` (+ADR) → при UI — скриншот в `docs/screenshots/` и README**.
 
-Текущее: R0–R17.7; e2e **API 309/309, браузер 309/309** (R16.4: canvas-рендер C4 удалён, C4 = SVG + Mermaid;
+Текущее: R0–R17.7; e2e **API 311/311, браузер 309/309** (R16.4: canvas-рендер C4 удалён, C4 = SVG + Mermaid;
 R17.1–R17.3: C4-уровень для обоих рендеров + правки инструкцией, дерево-навигатор, эталонный состав
 диаграмм; R17.4/R17.5: инварианты «диаграмма — проекция графа» и «правка → граф»; R17.6: грамматика
 правок rename/retype/connect); MLScan — 3163 узла / 24 контейнера; две версии деплоя. План R17 — раздел **F**.
@@ -71,8 +71,15 @@ R17.1–R17.3: C4-уровень для обоих рендеров + правк
        tetragon/Kata-песочница/code-server/clickhouse/Vault/Keycloak), 4 — как узлы других типов
        (Redis и PostgreSQL → `DataStore`, Observability → `InfraResource`, Unified API → `Interface`);
        **не найдены 3**: SPA/BFF `rngpt-frontend/backend`, `admin-ui`, `av-fetch (CronJob)`.
-       Замечания: в контейнеры попадают k8s-сайдкары/jobs (vault-init, netguard, garage, redpanda-topics,
-       keycloak-db); есть литерал `TEMPLATE`. Дальше: сузить контейнеры до сервисов и дотянуть 3 пропуска.
+       Замечания: в контейнеры попадали k8s-сайдкары/jobs.
+     - ✅ **A — сайдкары/джобы в отдельное представление:** в C4 идут только **Deployment/StatefulSet**
+       (сервисы), а **DaemonSet/Job/CronJob** → узлы **`InfraResource`** (deployment-аспект, под
+       System), т.е. в «Deployment», а не в C4. Тест `R11/A2 seed sends Kubernetes sidecars/batch to
+       InfraResource, not C4`.
+     - ✅ **B — дотянуть пропуски:** причина была в байтовом лимите `collect_files` (4 МБ), обрезавшем
+       файлы до `src/`. Теперь **структурные манифесты (build + k8s-workload yaml) собираются первыми**,
+       не отсекаясь лимитом — `rngpt-frontend/backend` (Deployment под `src/rn-gpt`) попадают в граф.
+       Тест `R11/A2.4 collect_files keeps structural manifests past the byte cap`.
 10. 🚧 **Многоуровневость и читаемость крупных диаграмм.** `group`/уровни для MLScan, чтобы L3 не был
     «кашей».
     - ✅ **Ограничение крупной нотации** (`renderNotationInto`, `NOTATION_CAP=60`): аспект с сотнями

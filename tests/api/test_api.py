@@ -277,6 +277,7 @@ def main() -> int:
         {"path": "svc/main.py", "content": "print(1)\n"},
         {"path": "deploy/api.yaml", "content": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: svc-api\n"},
         {"path": "deploy/worker.yaml", "content": "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: svc-worker\n"},
+        {"path": "deploy/cron.yaml", "content": "apiVersion: batch/v1\nkind: CronJob\nmetadata:\n  name: nightly-job\n"},
         {"path": "deploy/notes.md", "content": "kind: Deployment\n  name: not-a-yaml\n"},
         {"path": "deploy/helm/templates/db.yaml", "content": "kind: Deployment\nmetadata:\n  name: {{ .Release.Name }}-db\n"},
     ]})
@@ -287,6 +288,10 @@ def main() -> int:
           and "not-a-yaml" not in knames and "{{" not in knames
           and all(n.get("evidence") for n in kg.get("nodes", []) if n.get("type") == "Container")
           and r["validation"]["ok"] is True, f"{st} {sorted(knames)}")
+    inames = {n.get("name") for n in kg.get("nodes", []) if n.get("type") == "InfraResource"}
+    check("R11/A2 seed sends Kubernetes sidecars/batch to InfraResource, not C4",
+          "nightly-job" in inames and "nightly-job" not in knames,
+          f"infra={sorted(inames)} containers={sorted(knames)}")
 
     # R11/A2.4 - the deterministic seed floor is preserved through the LLM base pass
     sys.path.insert(0, str(POC))
@@ -304,8 +309,21 @@ def main() -> int:
     _cnames = {n["name"] for n in _merged["nodes"] if n["type"] == "Container"}
     check("R11/A2.4 the deterministic seed floor is kept (deduped by name) through the base pass",
           _added == 1 and "orch" in _cnames and "agent-broker" not in _cnames
-          and all(n.get("parent") == "system://x" for n in _merged["nodes"] if n["type"] == "Container"),
+          and all(n.get("parent") == "system://x" for n in _merged["nodes"] if n.get("type") == "Container"),
           f"added={_added} names={sorted(_cnames)}")
+
+    # R11/A2.4 - structural manifests survive the byte cap in collect_files
+    from backend.context import collect_files as _cf
+    with tempfile.TemporaryDirectory() as _td:
+        _root = pathlib.Path(_td)
+        (_root / "src").mkdir()
+        for _i in range(25):
+            (_root / "src" / f"f{_i}.py").write_text("x = 1\n" * 60000)
+        (_root / "zz").mkdir()
+        (_root / "zz" / "svc.yaml").write_text("kind: Deployment\nmetadata:\n  name: zz-svc\n")
+        _got = {p for p, _ in _cf(_root)}
+    check("R11/A2.4 collect_files keeps structural manifests past the byte cap",
+          "zz/svc.yaml" in _got, f"has zz/svc.yaml = {'zz/svc.yaml' in _got}")
 
     # R11/A1.3 - the agent tool loop (deterministic, no live LLM)
     import agent.core as agent_core
