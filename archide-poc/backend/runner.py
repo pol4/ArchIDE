@@ -29,6 +29,37 @@ from .context import collect_files
 from .merge import merge_graphs, coverage_targets, coverage_report, next_steps
 from .seed import seed_structure
 
+
+def _merge_seed_floor(graph: dict, seed: dict) -> tuple[dict, int]:
+    """R11/A2.4: keep the deterministic seed's structural Containers in the graph.
+
+    The LLM base pass tends to replace the seeded C4 skeleton with its own (coarser)
+    containers; on a K8s-centric repository the deployable services only exist in
+    manifests, which the seed reads. Re-attach the seed Containers the graph lacks
+    (deduped by name, under the graph's System) so the deterministic floor is preserved
+    instead of discarded.
+    """
+    nodes = list(graph.get("nodes") or [])
+    system = next((n for n in nodes if n.get("type") == "System"), None)
+    if system is None:
+        return graph, 0
+    ids = {n.get("id") for n in nodes}
+    names = {str(n.get("name", "")).lower() for n in nodes if n.get("type") == "Container"}
+    added = 0
+    for sn in seed.get("nodes") or []:
+        if sn.get("type") != "Container" or sn.get("id") in ids:
+            continue
+        name = str(sn.get("name", "")).lower()
+        if not name or name in names:
+            continue
+        names.add(name)
+        ids.add(sn["id"])
+        nodes.append({**sn, "parent": system["id"]})
+        added += 1
+    if not added:
+        return graph, 0
+    return {"nodes": nodes, "edges": list(graph.get("edges") or [])}, added
+
 # R11/A4: agent modes. `None` -> all tools; a list restricts the tool set.
 MODE_TOOLS = {
     "reconstruct": None,
@@ -486,6 +517,10 @@ def reconstruct(repo: str, agent_id: str, cfg: dict, run=None, options: dict | N
             if seed_graph is not None and not (graph.get("nodes") or []):
                 graph = seed_graph
                 emit("status", "base pass returned no elements — the seeded structure is used as the floor")
+            elif seed_graph is not None:
+                graph, _seed_kept = _merge_seed_floor(graph, seed_graph)
+                if _seed_kept:
+                    emit("status", f"kept {_seed_kept} Container(s) from the deterministic seed floor")
 
         if not resumed and ctx_cfg.get("extract_aspects", True):
             from .extract import augment_graph

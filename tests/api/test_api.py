@@ -287,6 +287,22 @@ def main() -> int:
           and all(n.get("evidence") for n in kg.get("nodes", []) if n.get("type") == "Container")
           and r["validation"]["ok"] is True, f"{st} {sorted(knames)}")
 
+    # R11/A2.4 - the deterministic seed floor is preserved through the LLM base pass
+    sys.path.insert(0, str(POC))
+    import backend.runner as _runner
+    _g = {"nodes": [{"id": "system://x", "type": "System", "name": "X", "parent": None, "evidence": []}], "edges": []}
+    _seed = {"nodes": [
+        {"id": "sys://x", "type": "System", "name": "X", "parent": None, "evidence": []},
+        {"id": "container://x/devenv-api", "type": "Container", "name": "devenv-api", "parent": "sys://x", "evidence": ["deploy/api.yaml"]},
+        {"id": "container://x/orch", "type": "Container", "name": "orch", "parent": "sys://x", "evidence": ["deploy/orch.yaml"]},
+    ], "edges": []}
+    _merged, _added = _runner._merge_seed_floor(_g, _seed)
+    _cnames = {n["name"] for n in _merged["nodes"] if n["type"] == "Container"}
+    check("R11/A2.4 the deterministic seed floor is kept through the base pass",
+          _added == 2 and {"devenv-api", "orch"} <= _cnames
+          and all(n.get("parent") == "system://x" for n in _merged["nodes"] if n["type"] == "Container"),
+          f"added={_added} names={sorted(_cnames)}")
+
     # R11/A1.3 - the agent tool loop (deterministic, no live LLM)
     import agent.core as agent_core
     _calls = {"n": 0}
