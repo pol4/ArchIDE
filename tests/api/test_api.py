@@ -273,6 +273,20 @@ def main() -> int:
     st, _ = req("POST", "/api/seed", {"nope": 1})
     check("R11/A2 seed rejects missing files (400)", st == 400, str(st))
 
+    st, r = req("POST", "/api/seed", {"name": "k8sseed", "files": [
+        {"path": "svc/main.py", "content": "print(1)\n"},
+        {"path": "deploy/api.yaml", "content": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: svc-api\n"},
+        {"path": "deploy/worker.yaml", "content": "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: svc-worker\n"},
+        {"path": "deploy/notes.md", "content": "kind: Deployment\n  name: not-a-yaml\n"},
+    ]})
+    kg = r.get("graph") or {}
+    knames = {n.get("name") for n in kg.get("nodes", []) if n.get("type") == "Container"}
+    check("R11/A2 seed derives containers from Kubernetes workloads",
+          st == 200 and {"svc-api", "svc-worker"} <= knames
+          and "not-a-yaml" not in knames
+          and all(n.get("evidence") for n in kg.get("nodes", []) if n.get("type") == "Container")
+          and r["validation"]["ok"] is True, f"{st} {sorted(knames)}")
+
     # R11/A1.3 - the agent tool loop (deterministic, no live LLM)
     import agent.core as agent_core
     _calls = {"n": 0}

@@ -68,6 +68,30 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", str(text).lower()).strip("-") or "app"
 
 
+# R11/A2.4: Kubernetes workloads → C4 Containers (evidence = the manifest). A
+# K8s-centric repository keeps its deployable services in manifests, not in build
+# files, so the deterministic skeleton must include them.
+_K8S_WORKLOAD_KINDS = {"deployment", "statefulset", "daemonset", "job", "cronjob"}
+_KIND_LINE = re.compile(r"^\s*kind:\s*['\"]?([A-Za-z]+)", re.M)
+_NAME_LINE = re.compile(r"^\s*name:\s*['\"]?([^\s'\"#]+)", re.M)
+
+
+def _k8s_workloads(files) -> list[tuple[str, str]]:
+    """Return ``(workload name, manifest path)`` for Kubernetes workload manifests."""
+    out: list[tuple[str, str]] = []
+    for path, content in files:
+        if Path(path).suffix.lower() not in (".yaml", ".yml"):
+            continue
+        text = content or ""
+        kind = _KIND_LINE.search(text)
+        if not kind or kind.group(1).lower() not in _K8S_WORKLOAD_KINDS:
+            continue
+        name = _NAME_LINE.search(text, kind.end())
+        if name:
+            out.append((name.group(1), path))
+    return out
+
+
 def _is_source(path: str) -> bool:
     return Path(path).suffix.lower() in SOURCE_EXT
 
@@ -150,6 +174,17 @@ def seed_structure(files, prefix: str = "app", max_modules: int = 300) -> dict:
             if r == root:
                 return cid
         return containers[0][1]
+
+    # R11/A2.4: add a Container per Kubernetes workload (deduped by name against the
+    # directory containers) so a K8s-centric repo's structure matches its deployed services.
+    _have = {str(c["name"]).lower() for c in nodes if c["type"] == "Container"}
+    for _wname, _wpath in _k8s_workloads(files):
+        _slugname = _slug(_wname)
+        if not _slugname or _wname.lower() in _have:
+            continue
+        _have.add(_wname.lower())
+        nodes.append({"id": f"container://{_slug(prefix)}/{_slugname}", "type": "Container",
+                      "name": _wname, "parent": root_id, "evidence": [_wpath]})
 
     modules = 0
     seen_components: dict[str, str] = {}
