@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -30,29 +31,35 @@ from .merge import merge_graphs, coverage_targets, coverage_report, next_steps
 from .seed import seed_structure
 
 
+def _name_tokens(name) -> set:
+    """Normalised name tokens for container de-duplication (drops generic words)."""
+    stop = {"service", "the", "and", "of", "app", "module", "system", "platform"}
+    return {t for t in re.split(r"[^a-z0-9]+", str(name).lower()) if t and t not in stop}
+
+
 def _merge_seed_floor(graph: dict, seed: dict) -> tuple[dict, int]:
     """R11/A2.4: keep the deterministic seed's structural Containers in the graph.
 
     The LLM base pass tends to replace the seeded C4 skeleton with its own (coarser)
     containers; on a K8s-centric repository the deployable services only exist in
     manifests, which the seed reads. Re-attach the seed Containers the graph lacks
-    (deduped by name, under the graph's System) so the deterministic floor is preserved
-    instead of discarded.
+    (de-duplicated by normalised name tokens, under the graph's System) so the
+    deterministic floor is preserved instead of discarded.
     """
     nodes = list(graph.get("nodes") or [])
     system = next((n for n in nodes if n.get("type") == "System"), None)
     if system is None:
         return graph, 0
     ids = {n.get("id") for n in nodes}
-    names = {str(n.get("name", "")).lower() for n in nodes if n.get("type") == "Container"}
+    tokens = [_name_tokens(n.get("name")) for n in nodes if n.get("type") == "Container"]
     added = 0
     for sn in seed.get("nodes") or []:
         if sn.get("type") != "Container" or sn.get("id") in ids:
             continue
-        name = str(sn.get("name", "")).lower()
-        if not name or name in names:
+        tok = _name_tokens(sn.get("name"))
+        if not tok or any(tok <= t or t <= tok for t in tokens if t):
             continue
-        names.add(name)
+        tokens.append(tok)
         ids.add(sn["id"])
         nodes.append({**sn, "parent": system["id"]})
         added += 1

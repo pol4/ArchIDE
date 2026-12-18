@@ -291,16 +291,19 @@ def main() -> int:
     # R11/A2.4 - the deterministic seed floor is preserved through the LLM base pass
     sys.path.insert(0, str(POC))
     import backend.runner as _runner
-    _g = {"nodes": [{"id": "system://x", "type": "System", "name": "X", "parent": None, "evidence": []}], "edges": []}
+    _g = {"nodes": [
+        {"id": "system://x", "type": "System", "name": "X", "parent": None, "evidence": []},
+        {"id": "container://x/agent-broker-service", "type": "Container", "name": "Agent broker service", "parent": "system://x", "evidence": []},
+    ], "edges": []}
     _seed = {"nodes": [
         {"id": "sys://x", "type": "System", "name": "X", "parent": None, "evidence": []},
-        {"id": "container://x/devenv-api", "type": "Container", "name": "devenv-api", "parent": "sys://x", "evidence": ["deploy/api.yaml"]},
+        {"id": "container://x/agent-broker", "type": "Container", "name": "agent-broker", "parent": "sys://x", "evidence": ["deploy/ab.yaml"]},
         {"id": "container://x/orch", "type": "Container", "name": "orch", "parent": "sys://x", "evidence": ["deploy/orch.yaml"]},
     ], "edges": []}
     _merged, _added = _runner._merge_seed_floor(_g, _seed)
     _cnames = {n["name"] for n in _merged["nodes"] if n["type"] == "Container"}
-    check("R11/A2.4 the deterministic seed floor is kept through the base pass",
-          _added == 2 and {"devenv-api", "orch"} <= _cnames
+    check("R11/A2.4 the deterministic seed floor is kept (deduped by name) through the base pass",
+          _added == 1 and "orch" in _cnames and "agent-broker" not in _cnames
           and all(n.get("parent") == "system://x" for n in _merged["nodes"] if n["type"] == "Container"),
           f"added={_added} names={sorted(_cnames)}")
 
