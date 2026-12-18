@@ -281,6 +281,7 @@ def main() -> int:
         {"path": "deploy/multi.yaml", "content": "kind: Namespace\nmetadata:\n  name: ns\n---\nkind: CronJob\nmetadata:\n  name: multi-doc-job\n"},
         {"path": "deploy/notes.md", "content": "kind: Deployment\n  name: not-a-yaml\n"},
         {"path": "deploy/helm/templates/db.yaml", "content": "kind: Deployment\nmetadata:\n  name: {{ .Release.Name }}-db\n"},
+        {"path": "deploy/gw.yaml", "content": "kind: HTTPRoute\nmetadata:\n  name: r\nspec:\n  rules:\n  - backendRefs: [{ name: admin-ui, port: 8080 }]\n"},
     ]})
     kg = r.get("graph") or {}
     knames = {n.get("name") for n in kg.get("nodes", []) if n.get("type") == "Container"}
@@ -293,6 +294,9 @@ def main() -> int:
     check("R11/A2 seed sends Kubernetes sidecars/batch to InfraResource, not C4",
           {"nightly-job", "multi-doc-job"} <= inames and "nightly-job" not in knames,
           f"infra={sorted(inames)} containers={sorted(knames)}")
+    check("R11/A2 seed derives route-facing services from Gateway backendRefs",
+          "admin-ui" in knames and all(n.get("evidence") for n in kg.get("nodes", []) if n.get("name") == "admin-ui"),
+          f"containers={sorted(knames)}")
 
     # R11/A2.4 - the deterministic seed floor is preserved through the LLM base pass
     sys.path.insert(0, str(POC))

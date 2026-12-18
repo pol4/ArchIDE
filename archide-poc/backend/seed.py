@@ -103,6 +103,33 @@ def _k8s_workloads(files) -> list[tuple[str, str, str]]:
     return out
 
 
+# R11/A2.4: a Gateway/HTTPRoute `backendRefs` entry names a Service (a deployable unit
+# that may have no workload manifest in the repo, e.g. admin-ui) — collect them so the
+# C4 skeleton includes route-facing services too.
+_BACKEND_REFS_INLINE = re.compile(r"backendRefs:\s*\[([^\]]*)\]")
+_BACKEND_REFS_BLOCK = re.compile(r"backendRefs:\s*\n((?:[ \t]+-[^\n]*\n?)+)")
+_KIND_GATEWAY = re.compile(r"^\s*kind:\s*['\"]?(HTTPRoute|Gateway)\b", re.M)
+_REF_NAME = re.compile(r"name:\s*['\"]?([\w.-]+)")
+
+
+def _k8s_backend_refs(files) -> list[tuple[str, str]]:
+    """Return ``(service name, manifest path)`` for Gateway/HTTPRoute backendRefs."""
+    out: list[tuple[str, str]] = []
+    for path, content in files:
+        if Path(path).suffix.lower() not in (".yaml", ".yml"):
+            continue
+        text = content or ""
+        if not _KIND_GATEWAY.search(text):
+            continue
+        for m in _BACKEND_REFS_INLINE.finditer(text):
+            for name in _REF_NAME.finditer(m.group(1)):
+                out.append((name.group(1), path))
+        for m in _BACKEND_REFS_BLOCK.finditer(text):
+            for name in _REF_NAME.finditer(m.group(1)):
+                out.append((name.group(1), path))
+    return out
+
+
 def _is_source(path: str) -> bool:
     return Path(path).suffix.lower() in SOURCE_EXT
 
@@ -200,6 +227,13 @@ def seed_structure(files, prefix: str = "app", max_modules: int = 300) -> dict:
         _scheme = "container" if _type == "Container" else "infraresource"
         nodes.append({"id": f"{_scheme}://{_pfx}/{_slugname}", "type": _type,
                       "name": _wname, "parent": root_id, "evidence": [_wpath]})
+    for _bname, _bpath in _k8s_backend_refs(files):     # route-facing services
+        _bslug = _slug(_bname)
+        if not _bslug or _bname.lower() in _have:
+            continue
+        _have.add(_bname.lower())
+        nodes.append({"id": f"container://{_pfx}/{_bslug}", "type": "Container",
+                      "name": _bname, "parent": root_id, "evidence": [_bpath]})
 
     modules = 0
     seen_components: dict[str, str] = {}
