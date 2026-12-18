@@ -278,6 +278,7 @@ def main() -> int:
         {"path": "deploy/api.yaml", "content": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: svc-api\n"},
         {"path": "deploy/worker.yaml", "content": "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: svc-worker\n"},
         {"path": "deploy/cron.yaml", "content": "apiVersion: batch/v1\nkind: CronJob\nmetadata:\n  name: nightly-job\n"},
+        {"path": "deploy/multi.yaml", "content": "kind: Namespace\nmetadata:\n  name: ns\n---\nkind: CronJob\nmetadata:\n  name: multi-doc-job\n"},
         {"path": "deploy/notes.md", "content": "kind: Deployment\n  name: not-a-yaml\n"},
         {"path": "deploy/helm/templates/db.yaml", "content": "kind: Deployment\nmetadata:\n  name: {{ .Release.Name }}-db\n"},
     ]})
@@ -290,7 +291,7 @@ def main() -> int:
           and r["validation"]["ok"] is True, f"{st} {sorted(knames)}")
     inames = {n.get("name") for n in kg.get("nodes", []) if n.get("type") == "InfraResource"}
     check("R11/A2 seed sends Kubernetes sidecars/batch to InfraResource, not C4",
-          "nightly-job" in inames and "nightly-job" not in knames,
+          {"nightly-job", "multi-doc-job"} <= inames and "nightly-job" not in knames,
           f"infra={sorted(inames)} containers={sorted(knames)}")
 
     # R11/A2.4 - the deterministic seed floor is preserved through the LLM base pass

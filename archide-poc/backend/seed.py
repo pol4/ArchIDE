@@ -79,17 +79,26 @@ _NAME_LINE = re.compile(r"^\s*name:\s*['\"]?([^\s'\"#]+)", re.M)
 
 
 def _k8s_workloads(files) -> list[tuple[str, str, str]]:
-    """Return ``(kind, workload name, manifest path)`` for Kubernetes workloads."""
+    """Return ``(kind, workload name, manifest path)`` for Kubernetes workloads.
+
+    Scans **every** document in a multi-doc YAML, pairing each workload ``kind:`` with
+    the ``name:`` that follows it (before the next ``kind:``), so a CronJob further down
+    the file is not missed.
+    """
     out: list[tuple[str, str, str]] = []
     for path, content in files:
         if Path(path).suffix.lower() not in (".yaml", ".yml"):
             continue
         text = content or ""
-        kind = _KIND_LINE.search(text)
-        if not kind or kind.group(1).lower() not in _K8S_WORKLOAD_KINDS:
-            continue
-        name = _NAME_LINE.search(text, kind.end())
-        if name and "{" not in name.group(1) and "$" not in name.group(1):
+        for kind in _KIND_LINE.finditer(text):
+            if kind.group(1).lower() not in _K8S_WORKLOAD_KINDS:
+                continue
+            nxt = _KIND_LINE.search(text, kind.end())
+            name = _NAME_LINE.search(text, kind.end())
+            if not name or (nxt and name.start() >= nxt.start()):
+                continue
+            if "{" in name.group(1) or "$" in name.group(1):
+                continue
             out.append((kind.group(1).lower(), name.group(1), path))
     return out
 
