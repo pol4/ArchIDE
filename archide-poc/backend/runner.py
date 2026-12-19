@@ -52,35 +52,42 @@ def _merge_seed_floor(graph: dict, seed: dict) -> tuple[dict, int]:
     if system is None:
         return graph, 0
     ids = {n.get("id") for n in nodes}
-    tokens: dict[str, list[set]] = {}
+    # existing containers/infra by id -> name tokens, for de-duplication AND so a dropped
+    # seed node can be aliased to the equivalent graph node (its edges then survive).
+    existing: dict[str, set] = {}
     for n in nodes:
         if n.get("type") in keep:
-            tokens.setdefault(n["type"], []).append(_name_tokens(n.get("name")))
+            existing.setdefault(n["id"], _name_tokens(n.get("name")))
+    alias: dict[str, str] = {}
     added = 0
     for sn in seed.get("nodes") or []:
         st = sn.get("type")
         if st not in keep or sn.get("id") in ids:
             continue
         tok = _name_tokens(sn.get("name"))
-        bucket = tokens.setdefault(st, [])
-        if not tok or any(tok <= t or t <= tok for t in bucket if t):
+        if not tok:
             continue
-        bucket.append(tok)
+        match = next((gid for gid, gt in existing.items() if gt and (tok <= gt or gt <= tok)), None)
+        if match is not None:
+            alias[sn["id"]] = match          # same service under a different name
+            continue
+        existing[sn["id"]] = tok
         ids.add(sn["id"])
         nodes.append({**sn, "parent": system["id"]})
         added += 1
-    # R11/A2.5: keep the seed's service→service edges (real C4 relationships) among the
-    # nodes that survived (re-parenting preserves ids).
+    # R11/A2.5: keep the seed's real service→service edges, remapping endpoints that were
+    # aliased to a graph node (so a netmatrix edge to "devorch" lands on "DevOrch …").
     edges = list(graph.get("edges") or [])
-    have = {n.get("id") for n in nodes}
     ekeys = {(e.get("source"), e.get("target"), e.get("type")) for e in edges}
     for e in seed.get("edges") or []:
         if e.get("type") not in ("depends_on", "calls"):
             continue
-        key = (e.get("source"), e.get("target"), e.get("type"))
-        if e.get("source") in have and e.get("target") in have and key not in ekeys:
+        src = alias.get(e.get("source"), e.get("source"))
+        dst = alias.get(e.get("target"), e.get("target"))
+        key = (src, dst, e.get("type"))
+        if src != dst and src in existing and dst in existing and key not in ekeys:
             ekeys.add(key)
-            edges.append(e)
+            edges.append({"source": src, "target": dst, "type": e.get("type")})
             added += 1
     if not added:
         return graph, 0
