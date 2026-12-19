@@ -298,6 +298,19 @@ def main() -> int:
           "admin-ui" in knames and all(n.get("evidence") for n in kg.get("nodes", []) if n.get("name") == "admin-ui"),
           f"containers={sorted(knames)}")
 
+    st, r = req("POST", "/api/seed", {"name": "nets", "files": [
+        {"path": "svc/main.py", "content": "print(1)\n"},
+        {"path": "deploy/netmatrix.yaml", "content": "matrix:\n  ingress:\n"
+         "    - {from_ns: dev-api, from_pod: {\"app\": \"devenv-api\"}, to_ns: dev-control, to_pod: {\"app\": \"devorch\"}, port: 8080}\n"
+         "    - {from_ns: dev-control, to_ns: dev-code, to_pod: {\"app\": \"llm-guard\"}, port: 8766}\n"},
+    ]})
+    ng = r.get("graph") or {}
+    nedges = {(e["source"].split("/")[-1], e["target"].split("/")[-1])
+              for e in ng.get("edges", []) if e.get("type") == "depends_on"}
+    check("R11/A2.5 seed derives service→service edges from the network-flow matrix",
+          st == 200 and ("devenv-api", "devorch") in nedges and ("devorch", "llm-guard") not in nedges
+          and r["validation"]["ok"] is True, f"{st} {sorted(nedges)}")
+
     # R11/A2.4 - the deterministic seed floor is preserved through the LLM base pass
     sys.path.insert(0, str(POC))
     import backend.runner as _runner

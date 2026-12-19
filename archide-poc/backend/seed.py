@@ -134,6 +134,67 @@ def _is_source(path: str) -> bool:
     return Path(path).suffix.lower() in SOURCE_EXT
 
 
+# R11/A2.5: inter-service relationships. The reconstruction used to derive `depends_on`
+# from code imports (module-internal), which put *fabricated* links in the C4. The real
+# service-to-service calls live in the deployment: Kubernetes service URLs in a
+# workload's `env` (`http://<svc>.<ns>.svc...`). Parse them into C4 edges.
+_SVC_URL_RE = re.compile(r"https?://([a-z0-9][a-z0-9-]*)\.[a-z0-9][a-z0-9-]*\.svc", re.I)
+_APP_LABEL = re.compile(r"^[ \t]+app:\s*['\"]?([\w.-]+)", re.M)
+_WORKLOAD_KIND_DOC = re.compile(r"^\s*kind:\s*['\"]?(Deployment|StatefulSet|DaemonSet)\b", re.M)
+
+# R11/A2.5: the repository keeps an authoritative network-flow matrix (`deploy/
+# netmatrix.yaml`, generated from the live NetworkPolicies): literal
+# `{from_ns[from_pod], to_ns[to_pod], port}` rows. It is the real source of the C4
+# service-to-service relationships (the code-import `depends_on` was fabricated).
+_NET_FROM_POD = re.compile(r'from_pod:\s*\{[^}]*"app"\s*:\s*"([\w.-]+)"')
+_NET_TO_POD = re.compile(r'to_pod:\s*\{[^}]*"app"\s*:\s*"([\w.-]+)"')
+_NET_FROM_NS = re.compile(r"from_ns:\s*([\w.-]+)")
+_NET_TO_NS = re.compile(r"to_ns:\s*([\w.-]+)")
+
+
+def _netmatrix_flows(files) -> list[tuple[str, str, str]]:
+    """Return ``(from service, to service, path)`` from the network-flow matrix.
+
+    Only rows that pin BOTH endpoints to a pod (``from_pod``/``to_pod`` app label) yield a
+    precise service→service edge; namespace-only rows are skipped (a namespace holds many
+    services, so a ns→service edge would be ambiguous).
+    """
+    out: list[tuple[str, str, str]] = []
+    for path, content in files:
+        if "netmatrix" not in Path(path).name:
+            continue
+        for line in (content or "").splitlines():
+            line = line.strip()
+            if not line.startswith("- {"):
+                continue
+            frm = _NET_FROM_POD.search(line)
+            to = _NET_TO_POD.search(line)
+            if frm and to and frm.group(1).lower() != to.group(1).lower():
+                out.append((frm.group(1), to.group(1), path))
+    return out
+
+
+def _service_deps(files) -> list[tuple[str, str, str]]:
+    """Deployment env service URLs (fallback), parsed per workload document."""
+    out: list[tuple[str, str, str]] = []
+    for path, content in files:
+        if Path(path).suffix.lower() not in (".yaml", ".yml"):
+            continue
+        for doc in re.split(r"(?m)^---[ \t]*$", content or ""):
+            if not _WORKLOAD_KIND_DOC.search(doc):
+                continue
+            app = _APP_LABEL.search(doc)
+            if not app:
+                continue
+            frm = app.group(1)
+            seen: set[str] = set()
+            for svc in _SVC_URL_RE.findall(doc):
+                if svc.lower() != frm.lower() and svc.lower() not in seen:
+                    seen.add(svc.lower())
+                    out.append((frm, svc, path))
+    return out
+
+
 def _skipped(path: str) -> bool:
     return any(part in SKIP_DIRS for part in Path(path).parts)
 
@@ -234,6 +295,31 @@ def seed_structure(files, prefix: str = "app", max_modules: int = 300) -> dict:
         _have.add(_bname.lower())
         nodes.append({"id": f"container://{_pfx}/{_bslug}", "type": "Container",
                       "name": _bname, "parent": root_id, "evidence": [_bpath]})
+
+    # R11/A2.5: real service→service edges from K8s service URLs in the deployment env
+    # (the C4 relationships). Referenced services are materialised as Containers so the
+    # edge is valid; the edges themselves are preserved by _merge_seed_floor.
+    _by_name: dict[str, str] = {}
+    for _n in nodes:
+        if _n["type"] in ("Container", "InfraResource"):
+            _by_name.setdefault(str(_n["name"]).lower(), _n["id"])
+
+    def _ensure_container(name: str, path: str) -> str:
+        key = str(name).lower()
+        if key in _by_name:
+            return _by_name[key]
+        cid = f"container://{_pfx}/{_slug(name)}"
+        nodes.append({"id": cid, "type": "Container", "name": name, "parent": root_id, "evidence": [path]})
+        _by_name[key] = cid
+        return cid
+
+    _deps_seen: set[tuple[str, str]] = set()
+    for _frm, _to, _dpath in _netmatrix_flows(files) + _service_deps(files):
+        _a = _ensure_container(_frm, _dpath)
+        _b = _ensure_container(_to, _dpath)
+        if _a != _b and (_a, _b) not in _deps_seen:
+            _deps_seen.add((_a, _b))
+            edges.append({"source": _a, "target": _b, "type": "depends_on"})
 
     modules = 0
     seen_components: dict[str, str] = {}

@@ -69,9 +69,22 @@ def _merge_seed_floor(graph: dict, seed: dict) -> tuple[dict, int]:
         ids.add(sn["id"])
         nodes.append({**sn, "parent": system["id"]})
         added += 1
+    # R11/A2.5: keep the seed's service→service edges (real C4 relationships) among the
+    # nodes that survived (re-parenting preserves ids).
+    edges = list(graph.get("edges") or [])
+    have = {n.get("id") for n in nodes}
+    ekeys = {(e.get("source"), e.get("target"), e.get("type")) for e in edges}
+    for e in seed.get("edges") or []:
+        if e.get("type") not in ("depends_on", "calls"):
+            continue
+        key = (e.get("source"), e.get("target"), e.get("type"))
+        if e.get("source") in have and e.get("target") in have and key not in ekeys:
+            ekeys.add(key)
+            edges.append(e)
+            added += 1
     if not added:
         return graph, 0
-    return {"nodes": nodes, "edges": list(graph.get("edges") or [])}, added
+    return {"nodes": nodes, "edges": edges}, added
 
 # R11/A4: agent modes. `None` -> all tools; a list restricts the tool set.
 MODE_TOOLS = {

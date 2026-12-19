@@ -38,6 +38,7 @@ def _is_doc(path: Path) -> bool:
 _STRUCTURAL_MANIFEST_NAMES = {
     "dockerfile", "package.json", "pyproject.toml", "requirements.txt", "setup.py",
     "go.mod", "cargo.toml", "pom.xml", "build.gradle", "chart.yaml", "docker-compose.yml",
+    "netmatrix.yaml",
 }
 _K8S_WORKLOAD_KIND = re.compile(
     r"^\s*kind:\s*['\"]?(Deployment|StatefulSet|DaemonSet|Job|CronJob)\b", re.M)
