@@ -75,21 +75,38 @@ def _merge_seed_floor(graph: dict, seed: dict) -> tuple[dict, int]:
         ids.add(sn["id"])
         nodes.append({**sn, "parent": system["id"]})
         added += 1
-    # R11/A2.5: keep the seed's real service→service edges, remapping endpoints that were
-    # aliased to a graph node (so a netmatrix edge to "devorch" lands on "DevOrch …").
-    edges = list(graph.get("edges") or [])
-    ekeys = {(e.get("source"), e.get("target"), e.get("type")) for e in edges}
+    # R11/A2.5 (ADR-0023): inter-service relationships must be **trustworthy** — i.e.
+    # derived from standard deployment artifacts (the seed), never fabricated by the LLM.
+    # Keep the seed's evidence-backed service→service edges (remapping aliased endpoints)
+    # and DROP inter-container relies_on/calls edges that are not corroborated.
+    trusted: set[tuple[str, str]] = set()
     for e in seed.get("edges") or []:
         if e.get("type") not in ("depends_on", "calls"):
             continue
         src = alias.get(e.get("source"), e.get("source"))
         dst = alias.get(e.get("target"), e.get("target"))
-        key = (src, dst, e.get("type"))
-        if src != dst and src in existing and dst in existing and key not in ekeys:
+        if src != dst and src in existing and dst in existing:
+            trusted.add((src, dst))
+    ntype = {n.get("id"): n.get("type") for n in nodes}
+
+    def _inter_service(e) -> bool:
+        return ntype.get(e.get("source")) in keep and ntype.get(e.get("target")) in keep
+
+    edges: list[dict] = []
+    ekeys: set[tuple] = set()
+    for e in graph.get("edges") or []:
+        if _inter_service(e) and e.get("type") in ("depends_on", "calls") \
+                and (e.get("source"), e.get("target")) not in trusted:
+            continue                       # fabricated inter-service edge — drop
+        edges.append(e)
+        ekeys.add((e.get("source"), e.get("target"), e.get("type")))
+    for src_dst in sorted(trusted):
+        key = (src_dst[0], src_dst[1], "depends_on")
+        if key not in ekeys:
             ekeys.add(key)
-            edges.append({"source": src, "target": dst, "type": e.get("type")})
+            edges.append({"source": src_dst[0], "target": src_dst[1], "type": "depends_on"})
             added += 1
-    if not added:
+    if not added and len(edges) == len(graph.get("edges") or []):
         return graph, 0
     return {"nodes": nodes, "edges": edges}, added
 

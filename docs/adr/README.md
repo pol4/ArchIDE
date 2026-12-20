@@ -27,3 +27,4 @@
 | [0020](ADR-0020-structurizr-views.md) | Визуализация по логике Structurizr DSL: представления (один уровень) + scope-рамки + зоны | принято (R15) |
 | [0021](ADR-0021-mermaid-c4-rendering.md) | C4-диаграммы через Mermaid (flowchart + subgraph), как в документации | принято (R16) |
 | [0022](ADR-0022-graph-projections-and-intent-edits.md) | Диаграммы — проекции графа; правки — инструкцией/агентом через edit gate | принято (R17.1) |
+| [0023](ADR-0023-relationships-from-deployment-artifacts.md) | Достоверные межсервисные связи — из стандартных артефактов деплоя (evidence, резолвер) | принято (R18) |

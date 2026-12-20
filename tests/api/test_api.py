@@ -298,18 +298,21 @@ def main() -> int:
           "admin-ui" in knames and all(n.get("evidence") for n in kg.get("nodes", []) if n.get("name") == "admin-ui"),
           f"containers={sorted(knames)}")
 
-    st, r = req("POST", "/api/seed", {"name": "nets", "files": [
+    st, r = req("POST", "/api/seed", {"name": "rel", "files": [
         {"path": "svc/main.py", "content": "print(1)\n"},
-        {"path": "deploy/netmatrix.yaml", "content": "matrix:\n  ingress:\n"
-         "    - {from_ns: dev-api, from_pod: {\"app\": \"devenv-api\"}, to_ns: dev-control, to_pod: {\"app\": \"devorch\"}, port: 8080}\n"
-         "    - {from_ns: dev-control, to_ns: dev-code, to_pod: {\"app\": \"llm-guard\"}, port: 8766}\n"},
+        {"path": "k8s/orch.yaml", "content": "kind: Deployment\nmetadata:\n  name: orch\n  labels:\n    app: orch\n"},
+        {"path": "k8s/api.yaml", "content": "kind: Deployment\nmetadata:\n  name: api\n  labels:\n    app: api\n"
+         "spec:\n  template:\n    spec:\n      containers:\n      - env:\n"
+         "        - name: ORCH_URL\n          value: http://orch.dev.svc:8080\n"},
+        {"path": "k8s/np.yaml", "content": "kind: NetworkPolicy\nmetadata:\n  name: np\n"
+         "spec:\n  podSelector:\n    matchLabels:\n      app: orch\n  ingress:\n  - from:\n"
+         "    - podSelector:\n        matchLabels:\n          app: api\n"},
     ]})
-    ng = r.get("graph") or {}
-    nedges = {(e["source"].split("/")[-1], e["target"].split("/")[-1])
-              for e in ng.get("edges", []) if e.get("type") == "depends_on"}
-    check("R11/A2.5 seed derives service→service edges from the network-flow matrix",
-          st == 200 and ("devenv-api", "devorch") in nedges and ("devorch", "llm-guard") not in nedges
-          and r["validation"]["ok"] is True, f"{st} {sorted(nedges)}")
+    rg = r.get("graph") or {}
+    redges = {(e["source"].split("/")[-1], e["target"].split("/")[-1])
+              for e in rg.get("edges", []) if e.get("type") == "depends_on"}
+    check("R11/A2.5 seed derives service→service edges from standard deployment artifacts",
+          st == 200 and ("api", "orch") in redges and r["validation"]["ok"] is True, f"{st} {sorted(redges)}")
 
     # R11/A2.4 - the deterministic seed floor is preserved through the LLM base pass
     sys.path.insert(0, str(POC))
