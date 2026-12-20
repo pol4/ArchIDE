@@ -41,12 +41,16 @@ _STRUCTURAL_MANIFEST_NAMES = {
 }
 _K8S_WORKLOAD_KIND = re.compile(
     r"^\s*kind:\s*['\"]?(Deployment|StatefulSet|DaemonSet|Job|CronJob)\b", re.M)
+_K8S_FLOW_KIND = re.compile(
+    r"^\s*kind:\s*['\"]?(NetworkPolicy|CiliumNetworkPolicy|Ingress|HTTPRoute|Gateway)\b", re.M)
 
 
 def _is_structural_manifest(path: Path, content: str) -> bool:
     if path.name.lower() in _STRUCTURAL_MANIFEST_NAMES:
         return True
-    return path.suffix.lower() in (".yaml", ".yml") and bool(_K8S_WORKLOAD_KIND.search(content or ""))
+    if path.suffix.lower() not in (".yaml", ".yml"):
+        return False
+    return bool(_K8S_WORKLOAD_KIND.search(content or "") or _K8S_FLOW_KIND.search(content or ""))
 
 
 def collect_files(repo: Path, include_docs: bool = False, docs_only: bool = False) -> list[tuple[str, str]]:

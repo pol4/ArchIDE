@@ -652,6 +652,34 @@ def reconstruct(repo: str, agent_id: str, cfg: dict, run=None, options: dict | N
             else:
                 emit("status", "no documentation found; comparison skipped")
 
+        # R11/A2.5 (ADR-0023): relationships between services must be **trustworthy** —
+        # corroborated by standard deployment artifacts. Drop any inter-container
+        # depends_on/calls edge the LLM fabricated that no artifact supports.
+        try:
+            from .relations import service_edges as _rel_edges
+            trusted = [(frozenset(_name_tokens(a)), frozenset(_name_tokens(b)))
+                       for a, b, *_ in _rel_edges(code_files)]
+        except Exception:  # noqa: BLE001 - relations are best-effort
+            trusted = []
+        nname = {n.get("id"): n.get("name") for n in graph.get("nodes") or []}
+        ntype = {n.get("id"): n.get("type") for n in graph.get("nodes") or []}
+        _keep = {"Container", "InfraResource"}
+
+        def _trustworthy(e: dict) -> bool:
+            s, t = e.get("source"), e.get("target")
+            if ntype.get(s) not in _keep or ntype.get(t) not in _keep:
+                return True
+            if e.get("type") not in ("depends_on", "calls"):
+                return True
+            ts, tt = frozenset(_name_tokens(nname.get(s))), frozenset(_name_tokens(nname.get(t)))
+            return any(ts and tt and (ts <= a or a <= ts) and (tt <= b or b <= tt) for a, b in trusted)
+
+        _before = len(graph.get("edges") or [])
+        graph["edges"] = [e for e in graph.get("edges") or [] if _trustworthy(e)]
+        if len(graph["edges"]) != _before:
+            emit("status", f"relationships: dropped {_before - len(graph['edges'])} "
+                           f"uncorroborated service edge(s); kept {len(graph['edges'])}")
+
         meta.update({
             "runner": runner,
             "agent": agent_id,
