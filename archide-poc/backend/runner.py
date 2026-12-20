@@ -662,17 +662,29 @@ def reconstruct(repo: str, agent_id: str, cfg: dict, run=None, options: dict | N
         except Exception:  # noqa: BLE001 - relations are best-effort
             trusted = []
         nname = {n.get("id"): n.get("name") for n in graph.get("nodes") or []}
-        ntype = {n.get("id"): n.get("type") for n in graph.get("nodes") or []}
-        _keep = {"Container", "InfraResource"}
+        nobj = {n.get("id"): n for n in graph.get("nodes") or []}
+
+        def _container_of(nid):
+            seen: set = set()
+            c = nobj.get(nid)
+            while c is not None:
+                if c.get("type") == "Container":
+                    return c["id"]
+                p = c.get("parent")
+                if not p or p in seen:
+                    return None
+                seen.add(p)
+                c = nobj.get(p)
+            return None
 
         def _trustworthy(e: dict) -> bool:
-            s, t = e.get("source"), e.get("target")
-            if ntype.get(s) not in _keep or ntype.get(t) not in _keep:
-                return True
             if e.get("type") not in ("depends_on", "calls"):
                 return True
-            ts, tt = frozenset(_name_tokens(nname.get(s))), frozenset(_name_tokens(nname.get(t)))
-            return any(ts and tt and (ts <= a or a <= ts) and (tt <= b or b <= tt) for a, b in trusted)
+            a, b = _container_of(e.get("source")), _container_of(e.get("target"))
+            if not a or not b or a == b:              # not an inter-service edge
+                return True
+            ts, tt = frozenset(_name_tokens(nname.get(a))), frozenset(_name_tokens(nname.get(b)))
+            return any(ts and tt and (ts <= x or x <= ts) and (tt <= y or y <= tt) for x, y in trusted)
 
         _before = len(graph.get("edges") or [])
         graph["edges"] = [e for e in graph.get("edges") or [] if _trustworthy(e)]
