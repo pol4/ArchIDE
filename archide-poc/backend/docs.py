@@ -16,10 +16,14 @@ import time
 from . import config as config_mod
 from . import markers
 
-_TOKEN = re.compile(r"[a-z0-9]{4,}")
+# A word/chunk token: letters (Latin **and Cyrillic**), digits, `_`/`-` — so both
+# Cyrillic prose («заявка», «командировка») and short IDs (`REQ-1`, `TASK-42`) index and
+# match. Tokens shorter than 2 chars are dropped as noise.
+_WORD = re.compile(r"[A-Za-z\u0410-\u044f\u0401\u04510-9][A-Za-z\u0410-\u044f\u0401\u04510-9_-]*")
+_TOKEN = _WORD
 _SENT = re.compile(r"[^.!?\n]+")
-_REQ_BULLET = re.compile(r"^[-*]\s+(?:([A-Za-z]+-\d+)\s*[:.\-]\s*)?(.+)$")
-_REQ_ROW = re.compile(r"^([A-Za-z]+-\d+)\s*[,;]\s*(.+)$")
+_REQ_BULLET = re.compile(r"^[-*]\s+(?:([A-Za-z\u0410-\u044f\u0401\u0451]+-\d+)\s*[:.\-]\s*)?(.+)$")
+_REQ_ROW = re.compile(r"^([A-Za-z\u0410-\u044f\u0401\u0451]+-\d+)\s*[,;]\s*(.+)$")
 
 
 def _safe(value) -> str:
@@ -33,7 +37,7 @@ def _user_dir(user: str) -> pathlib.Path:
 
 
 def _tokens(text: str) -> set[str]:
-    return set(_TOKEN.findall(str(text).lower()))
+    return {t for t in (w.lower() for w in _WORD.findall(str(text or ""))) if len(t) >= 2}
 
 
 def _chunk_md(content: str) -> list[str]:
@@ -95,24 +99,95 @@ def load_doc(user: str, doc_id: str) -> dict | None:
         return None
 
 
-def search(user: str, query: str, top: int = 5) -> list[dict]:
-    q = _tokens(query)
-    scored = []
+def search(user: str, query: str, top: int = 5, graph: dict | None = None, depth: int = 1) -> list[dict]:
+    """Hybrid (GraphRAG) retrieval over the user's documents (Ф7.2 + R18).
+
+    Lexical match against chunk tokens **plus** chunks linked to the graph entities the
+    query mentions (and their ``depth``-hop neighbourhood). With ``graph=None`` this is
+    the plain lexical search.
+    """
+    qt = _tokens(query)
+    seeds = query_entities(query, graph) if graph else []
+    hood = _neighborhood(graph, seeds, depth) if seeds else set()
+    scored: list[dict] = []
     for meta in list_docs(user):
         rec = load_doc(user, meta["id"])
         if not rec:
             continue
+        links = link_graph(rec, graph) if graph else {}
         for chunk in rec.get("chunks") or []:
-            score = len(q & _tokens(chunk.get("text", "")))
+            lex = len(qt & _tokens(chunk.get("text", "")))
+            linked = sorted(hood & set(links.get(chunk.get("index"), [])))
+            score = lex + (2 if linked else 0)
             if score:
                 scored.append({"doc": rec["id"], "name": rec["name"], "chunk": chunk["index"],
-                               "text": chunk["text"], "marker": chunk["marker"], "score": score})
+                               "text": chunk["text"], "marker": chunk["marker"], "score": score,
+                               "nodes": linked})
     scored.sort(key=lambda r: r["score"], reverse=True)
     return scored[:max(1, int(top))]
 
 
+# ------------------------------------------------------------------ GraphRAG (R18)
+
+def _node_token_index(graph: dict) -> dict[str, set]:
+    """node id -> token set from its **name** (for entity linking).
+
+    Only the human name is used (not the scheme-qualified id, whose `container`/`g`/`api`
+    fragments would never all appear in a query), so `query_entities`/`link_graph` match
+    on the term the question actually uses.
+    """
+    out: dict[str, set] = {}
+    for node in (graph or {}).get("nodes") or []:
+        if isinstance(node, dict) and node.get("id"):
+            toks = _tokens(node.get("name") or "")
+            if toks:
+                out[str(node["id"])] = toks
+    return out
+
+
+def query_entities(query: str, graph: dict) -> list[str]:
+    """Graph node ids whose name/id tokens are all mentioned in the query."""
+    qt = _tokens(query)
+    return [nid for nid, toks in _node_token_index(graph).items() if toks <= qt]
+
+
+def link_graph(record: dict, graph: dict) -> dict[int, list[str]]:
+    """Map each chunk index to the graph nodes mentioned in it (evidence linkage)."""
+    index = _node_token_index(graph)
+    links: dict[int, list[str]] = {}
+    for chunk in record.get("chunks") or []:
+        ct = _tokens(chunk.get("text", ""))
+        hits = [nid for nid, toks in index.items() if toks <= ct]
+        if hits:
+            links[int(chunk.get("index", 0))] = hits
+    return links
+
+
+def _neighborhood(graph: dict, seeds: list[str], depth: int = 1) -> set[str]:
+    """k-hop subgraph around ``seeds`` over edges and parent/child links."""
+    nodes = {n["id"]: n for n in (graph or {}).get("nodes") or []
+             if isinstance(n, dict) and n.get("id")}
+    adj: dict[str, set] = {}
+    for e in (graph or {}).get("edges") or []:
+        s, t = e.get("source"), e.get("target")
+        if s in nodes and t in nodes:
+            adj.setdefault(s, set()).add(t)
+            adj.setdefault(t, set()).add(s)
+    for nid, node in nodes.items():
+        parent = node.get("parent")
+        if parent in nodes:
+            adj.setdefault(nid, set()).add(parent)
+            adj.setdefault(parent, set()).add(nid)
+    keep, frontier = set(seeds), set(seeds)
+    for _ in range(max(0, int(depth))):
+        nxt = {m for nid in frontier for m in adj.get(nid, ()) if m not in keep}
+        keep |= nxt
+        frontier = nxt
+    return keep
+
+
 def _norm(text) -> str:
-    return re.sub(r"[^a-z0-9]+", "", str(text or "").lower())
+    return re.sub(r"[^a-z0-9\u0430-\u044f\u0451]+", "", str(text or "").lower())
 
 
 def _fidelity(claim_tokens: set, chunk_tokens: set, claim_norm: str, chunk_norm: str) -> str:

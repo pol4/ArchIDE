@@ -14,7 +14,6 @@ import json
 import mimetypes
 import os
 import re
-import re
 import subprocess
 import uuid
 import time
@@ -303,7 +302,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"summary": feedback_mod.summary(self._user(query))})
 
         if route == "/api/dialogue":
-            user = query.get("user", "default")
+            user = self._user(query)
             return self._json(200, {"turns": dialogue_mod.history(
                 self._user(query), query.get("project") or None, int(query.get("limit", 50) or 50))})
 
@@ -311,10 +310,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"dialogues": dialogue_mod.summary(self._user(query))})
 
         if route == "/api/docs":
-            return self._json(200, {"docs": docs_mod.list_docs(query.get("user", "default"))})
+            return self._json(200, {"docs": docs_mod.list_docs(self._user(query))})
         match_doc = _DOC_RE.match(route)
         if match_doc and not match_doc.group(2):
-            doc = docs_mod.load_doc(query.get("user", "default"), match_doc.group(1))
+            doc = docs_mod.load_doc(self._user(query), match_doc.group(1))
             if doc is None:
                 return self._json(404, {"detail": "unknown document"})
             return self._json(200, doc)
@@ -420,6 +419,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self) -> None:  # noqa: N802
         self._begin()
         route = urlparse(self.path).path
+        if not self._guard(route):
+            return
         if route == "/api/config":
             try:
                 patch = self._read_json()
@@ -438,8 +439,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(404, {"detail": "unknown project"})
             return self._json(200, {"project": project})
 
-        if not self._guard(urlparse(self.path).path):
-            return
         match_sub = _MODEL_SUB_RE.match(route)
         if match_sub and match_sub.group(2) == "layout":
             try:
@@ -653,7 +652,7 @@ class Handler(BaseHTTPRequestHandler):
                     result["hash"] = digest
                 return self._json(200, result)
             operations = body.get("operations") or []
-            editor = str(body.get("user") or "default")
+            editor = self._user(None, body)
             expected = body.get("expected_hash")
             if expected and expected != model_store.model_hash(model):
                 return self._json(409, {"ok": False, "error": "model changed (hash mismatch)"})
@@ -694,7 +693,7 @@ class Handler(BaseHTTPRequestHandler):
                 body = self._read_json()
             except json.JSONDecodeError as exc:
                 return self._json(400, {"detail": f"invalid JSON: {exc}"})
-            record = docs_mod.ingest(config_mod.load_config(), str(body.get("user") or "default"),
+            record = docs_mod.ingest(config_mod.load_config(), self._user(None, body),
                                      str(body.get("name") or "document.md"), str(body.get("kind") or "md"),
                                      str(body.get("content") or ""))
             return self._json(200, {"id": record["id"], "name": record["name"], "kind": record["kind"],
@@ -704,8 +703,11 @@ class Handler(BaseHTTPRequestHandler):
                 body = self._read_json()
             except json.JSONDecodeError as exc:
                 return self._json(400, {"detail": f"invalid JSON: {exc}"})
-            return self._json(200, {"results": docs_mod.search(str(body.get("user") or "default"),
-                                                               str(body.get("query") or ""), int(body.get("top", 5)))})
+            graph = model_store.load_model(config_mod.MODELS_DIR, str(body.get("model"))) \
+                if str(body.get("model") or "").strip() else None
+            return self._json(200, {"results": docs_mod.search(self._user(None, body),
+                                                               str(body.get("query") or ""),
+                                                               int(body.get("top", 5)), graph=graph)})
         if route == "/api/feedback":
             try:
                 body = self._read_json()
@@ -744,9 +746,12 @@ class Handler(BaseHTTPRequestHandler):
             except json.JSONDecodeError as exc:
                 return self._json(400, {"detail": f"invalid JSON: {exc}"})
             cfg = config_mod.load_config()
+            graph = model_store.load_model(config_mod.MODELS_DIR, str(body.get("model"))) \
+                if str(body.get("model") or "").strip() else None
             try:
                 result = rag_mod.answer(cfg, self._user(None, body),
-                                        str(body.get("query") or ""), int(body.get("top", 5) or 5))
+                                        str(body.get("query") or ""), int(body.get("top", 5) or 5),
+                                        graph=graph)
             except ValueError as exc:
                 return self._json(400, {"detail": str(exc)})
             except Exception as exc:  # noqa: BLE001 - the model may be unreachable
@@ -774,7 +779,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, result)
         match_req = _DOC_RE.match(route)
         if match_req and match_req.group(2) == "/requirements":
-            result = docs_mod.extract_requirements(config_mod.load_config(), query.get("user", "default"), match_req.group(1))
+            result = docs_mod.extract_requirements(config_mod.load_config(), self._user(query), match_req.group(1))
             if result is None:
                 return self._json(404, {"detail": "unknown document"})
             return self._json(200, result)
@@ -926,7 +931,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"detail": f"unknown agent: {agent_id}"})
 
         cfg = config_mod.load_config()
-        user = str(body.get("user") or "default")
+        user = self._user(None, body)
         attached = []
         for doc_id in (body.get("docs") or []):
             doc = docs_mod.load_doc(user, str(doc_id))

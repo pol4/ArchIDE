@@ -2443,8 +2443,17 @@ def main() -> int:
     idp = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Idp)
     threading.Thread(target=idp.serve_forever, daemon=True).start()
     idp_url = f"http://127.0.0.1:{idp.server_address[1]}"
+
+    # seed Bob's private (Cyrillic + short-ID) document while auth is off — to prove that,
+    # under OIDC, another identity cannot reach it via a spoofed ?user=/body user (IDOR).
+    _bs, _bh, _bc, _bb = req_cookies("POST", "/api/docs",
+                                     {"user": "bob", "name": "bob-secret.md",
+                                      "content": "Секретный план: заявка REQ-9 на командировку в Alauda."})
+    bob_doc = json.loads(_bb or b"{}").get("id")
+
     put_config({"auth": {"mode": "oidc", "issuer": idp_url, "client_id": "archide-web",
                          "client_secret": "s3cret", "session_secret": "test-session-secret"}})
+    session = {}  # the alice session cookie, captured in the try; used to switch OIDC off
     try:
         st_o, _h, _c, _b = req_cookies("GET", "/api/agents")
         check("Ф12.1 без сессии защищённый API отвечает 401", st_o == 401, str(st_o))
@@ -2473,6 +2482,27 @@ def main() -> int:
         session = {k: v for k, v in cc.items() if "session" in k}
         st_a, _h2, _c2, body = req_cookies("GET", "/api/agents", cookies=session)
         check("Ф12.1 с сессией защищённый API доступен", st_a == 200, str(st_a))
+
+        # Ф12.2: per-user isolation under OIDC — the session identity wins over a
+        # spoofed ?user=/body user (no IDOR into another architect's documents).
+        _s, _h, _c, raw = req_cookies("GET", "/api/docs?user=bob", cookies=session)
+        listed = [d.get("id") for d in (json.loads(raw or b"{}").get("docs") or [])]
+        check("Ф12.2 IDOR: сессия не видит документы другого пользователя через ?user=",
+              bob_doc not in listed, f"bob_doc={bob_doc} listed={listed}")
+        st_d, _h, _c, _b = req_cookies("GET", f"/api/docs/{bob_doc}?user=bob", cookies=session)
+        check("Ф12.2 IDOR: GET /api/docs/<чужой> с ?user= не отдаёт документ", st_d == 404, str(st_d))
+        _s, _h, _c, rb = req_cookies("POST", "/api/rag/search",
+                                     {"user": "bob", "query": "заявка командировку"}, cookies=session)
+        rres = json.loads(rb or b"{}").get("results") or []
+        check("Ф12.2 IDOR: /api/rag/search не ищет чужие документы по spoofed user",
+              all(r.get("doc") != bob_doc for r in rres), str(rres)[:140])
+
+        # Ф12.2: an unauthenticated PUT must not overwrite the config (e.g. disable OIDC
+        # or repoint llm.base_url to exfiltrate the api_key).
+        st_p, _h, _c, _b = req_cookies("PUT", "/api/config", {"auth": {"mode": "none"}})
+        check("Ф12.2 do_PUT без сессии не может изменить конфиг (401)", st_p == 401, str(st_p))
+        st_pp, _h, _c, _b = req_cookies("PUT", "/api/projects/evil", {"name": "evil"})
+        check("Ф12.2 do_PUT проектов без сессии отклоняется (401)", st_pp == 401, str(st_pp))
 
         prompts = [line for line in idp_log.read_text().splitlines() if line.strip()]
         check("Ф12.1 код обменивается на токен у IdP",
@@ -2511,7 +2541,8 @@ def main() -> int:
     finally:
         idp.shutdown()
         idp.server_close()
-        put_config({"auth": {"mode": "none"}})
+        # disabling OIDC now needs an authenticated session (the config PUT is guarded)
+        req_cookies("PUT", "/api/config", {"auth": {"mode": "none"}}, cookies=session)
 
     # --- Ф6.1: the dialogue store (per architect, per project, with provenance) --
     req("POST", "/api/projects", {"name": "trip", "repo": "design://trip"})   # the mirror target
@@ -3071,6 +3102,27 @@ def main() -> int:
     st, rq = req("POST", f"/api/docs/{doc_id}/requirements?user=alice")
     rids = [r.get("id") for r in (rq.get("requirements") or [])]
     check("Ф7.5 requirements extracted from document", st == 200 and any("REQ-1" in str(r) for r in rids), str(rids))
+
+    # R18 - Cyrillic + short-ID tokenization, and GraphRAG (graph-aware retrieval)
+    st, up_ru = req("POST", "/api/docs", {"user": "alice", "name": "plan.md", "kind": "md",
+                                          "content": "Заявка REQ-9: командировка согласуется; сервис Unified API."})
+    check("R18 a Cyrillic + short-ID document ingests",
+          st == 200 and bool(up_ru.get("chunks")), str(up_ru)[:120])
+    st, res_ru = req("POST", "/api/rag/search", {"user": "alice", "query": "командировка"})
+    check("R18 a Cyrillic query finds the Cyrillic chunk",
+          st == 200 and any("командировк" in r["text"].lower() for r in (res_ru.get("results") or [])),
+          str(res_ru.get("results"))[:140])
+    st, res_id = req("POST", "/api/rag/search", {"user": "alice", "query": "REQ-9"})
+    check("R18 a short ID (REQ-9) is indexed and found",
+          any("REQ-9" in r["text"] for r in (res_id.get("results") or [])), str(res_id.get("results"))[:140])
+
+    req("PUT", "/api/models/ragmodel", {"graph": {"nodes": [
+        {"id": "system://g", "type": "System", "name": "G", "parent": None, "evidence": ["a"]},
+        {"id": "container://g/api", "type": "Container", "name": "Unified API", "parent": "system://g",
+         "evidence": ["a"]}], "edges": []}})
+    st, res_g = req("POST", "/api/rag/search", {"user": "alice", "query": "Unified API", "model": "ragmodel"})
+    check("R18 GraphRAG: a graph entity in the query links its chunk to graph nodes",
+          st == 200 and any(r.get("nodes") for r in (res_g.get("results") or [])), str(res_g.get("results"))[:160])
 
     # Ф7.3b/Ф7.6 - content-bound markers + claim-level fidelity
     _, up2 = req("POST", "/api/docs", {"user": "alice", "name": "cb.md", "kind": "md",

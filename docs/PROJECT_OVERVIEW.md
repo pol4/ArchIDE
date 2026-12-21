@@ -145,8 +145,57 @@ PSS/NetworkPolicy, секреты из **Vault (ESO)**, раскатка чер�
 
 ---
 
-## 4. Основные идеи архитектуры
+### 3.5. Диаграмма развёртывания (K8s farm) и поток данных (DFD)
 
+**Развёртывание корпоративной версии** (кластер **farm**): Ingress → под `archide` (API + UI +
+внутренний агент / LLM-gateway), PVC `archide-data`, Keycloak (OIDC), Vault/ESO, BuildKit + Harbor,
+выделенный LLM-сервер, Loki/Prometheus/OTLP, NetworkPolicies:
+
+```mermaid
+graph TB
+  U["Пользователь"] --> ING["Ingress (TLS, archide.platform.local)"]
+  ING --> POD
+  subgraph POD["Pod archide (t-archide-app)"]
+    API["server.py (API)"]
+    UI["UI (static, vanilla JS)"]
+    AG["Внутренний агент (graph/apply)"]
+    GW["LLM-gateway (подстановка ключа)"]
+  end
+  POD --> PVC[("PVC archide-data: config.json, models/, users/")]
+  POD -. "OIDC сессия" .-> KC["Keycloak"]
+  POD -. "секреты" .-> VAULT["Vault / External Secrets"]
+  GW --> LLM["LLM-сервер (корп. инференс по токену)"]
+  POD -. "сборка образа" .-> BK["BuildKit"] --> HAR["Harbor (реестр + cosign)"]
+  POD -. "метрики / трейсы" .-> OBS["OTLP → Loki / Prometheus"]
+```
+
+**Поток данных (DFD, границы доверия):** документ → чанкинг + HMAC → привязка к графу →
+GraphRAG-запрос → проверка прав → LLM-шлюз (подстановка ключа) → ответ с верификацией заземления:
+
+```mermaid
+graph LR
+  subgraph TB1["Trust: браузер"]
+    DOC["Документ"] ; Q["Запрос пользователя"]
+  end
+  subgraph TB2["Trust: сервер ArchIDE"]
+    CH["Чанкинг + HMAC-маркер"] --> LINK["Привязка к графу (evidence)"]
+    AUTHZ["Проверка прав (сессия)"]
+    GRAG["GraphRAG: сущности → k-hop подграф + связанные чанки"]
+    GRND["Верификация заземления (claim → chunk)"]
+  end
+  subgraph TB3["Trust: LLM-шлюз"]
+    GWK["Подстановка api_key (ключ пользователя не уходит)"]
+  end
+  LLMsrv["LLM-сервер"]
+  DOC --> CH
+  Q --> AUTHZ --> GRAG
+  LINK --> GRAG
+  GRAG --> GWK --> LLMsrv --> GRND --> OUT["Ответ с цитатами: чанки + узлы графа"]
+```
+
+---
+
+## 4. Основные идеи архитектуры
 **Модель.** JSON-граф `{ nodes, edges, constraints }`: у узла — стабильный `id` (`component://…`,
 `data://…`), тип, имя, `parent` (иерархия C4/аспектов) и `evidence` (якоря на источники).
 Узел существует ровно один раз — остальные места ссылаются на него по `id`.
@@ -157,15 +206,23 @@ behavior, process, access, deployment, quality, …`). Есть **якоря** (
 можно привязать аспектный узел) и **referential actions** (cascade/restrict/nullify).
 
 **Проекции.** C4-виды по логике **Structurizr** (`landscape`/`context`/`container`/`component`
-— один уровень на диаграмму, scope-рамка, внешние снаружи, дрилл-даун); рендеры **Mermaid**
-(flowchart + subgraph-зоны, как в документации), интерактивный **canvas** (карточки, камера,
-drag/add/connect, LOD, a11y-зеркало) и **SVG** для нотаций аспектов.
+— один уровень на диаграмму, scope-рамка, внешние снаружи, дрилл-даун). Рендеры C4: **SVG-граф**
+(по умолчанию, с навигацией по уровням) и **Mermaid** (flowchart + subgraph-зоны, как в
+документации). **SVG** же рисует нотации аспектов (ER/BPMN/state/tree/table/sequence/Traceability);
+интерактивный canvas-рендер удалён в **R16.4**.
 
 **Иерархия и группировка.** Scope-анализ по областям (ADR-0018), boundary-рамки по иерархии
 (ADR-0019), зоны (`group`) внутри scope.
 
-**RAG.** Личные документы → маркированные HMAC-чанки → заземлённые ответы с проверкой
-источника; интеграция с моделью для требований.
+**RAG / GraphRAG.** Личные документы → маркированные HMAC-чанки → заземлённые ответы с проверкой
+источника. **GraphRAG:** документы/чанки связываются с узлами графа (упоминания сущностей),
+запрос ищет сущности → обход графа (k-hop подграф) → гибридный retrieval (лексика + связанные
+чанки) → ответ цитирует и чанки, и узлы графа. Извлечение требований — из документов (Ф7.5).
+
+**Достоверные связи.** Межсервисные связи реконструируются из **стандартных артефактов деплоя**
+(`backend/relations.py`: env-ссылки ворклоадов, `NetworkPolicy`/`CiliumNetworkPolicy`,
+`Ingress`/`HTTPRoute`/`Gateway`, `docker-compose`) и **trust-фильтром** отбрасываются
+неподтверждённые (ADR-0023).
 
 **Стек.** Python stdlib, Docker-песочница, LLM-шлюз (OpenAI-compatible), Helm/ArgoCD (GitOps),
 OIDC для входа, метрики/трейсы (OTLP).
@@ -174,7 +231,7 @@ OIDC для входа, метрики/трейсы (OTLP).
 
 ## 5. Результаты (со скриншотами)
 
-Реализован рабочий **PoC** и пройдены релизы **R0…R16** (17 релизов), принято **21 ADR**.
+Реализован рабочий **PoC** и пройдены релизы **R0…R18** (19 релизов), принято **23 ADR**.
 Ключевой реальный кейс — реконструкция системы **MLScan** (серверная модель: **3163 узла /
 2669 рёбер**, **24 контейнера** с зонами).
 
@@ -193,10 +250,10 @@ coverage → model saved); окно лога разворачивается, в�
 
 ![C4 в Mermaid (light)](screenshots/03-c4-mermaid-light.png)
 
-**C4 на интерактивном канвасе** (тёмная тема) — 24 контейнера + внешние системы/акторы,
-камера, выбор элемента, a11y-зеркало:
+**C4 на SVG-графе** (рендер по умолчанию; альтернатива — Mermaid) — контейнеры + внешние
+системы/акторы, навигация по уровням, выбор элемента:
 
-![C4-канвас (dark)](screenshots/04-c4-canvas-dark.png)
+![C4 в SVG-графе](screenshots/04-c4-svg.png)
 
 **Переключение уровней C4** — один уровень на схему (Landscape → Container → Component);
 на разных уровнях — разные диаграммы:
@@ -207,11 +264,17 @@ coverage → model saved); окно лога разворачивается, в�
 
 ![Процессы → Mermaid sequenceDiagram](screenshots/06-process-sequence.png)
 
-**Ограничение набора на уровне** — лимит «≤ 8» на виде Container (из 24 контейнеров) держит плотный уровень читаемым:
+**Дерево «C4 entities»** — навигатор: выбор сущности подсвечивает её на диаграмме (и открывает
+вид/уровень, где она есть):
 
-![Лимит элементов на уровне](screenshots/07-c4-limit.png)
+![Дерево «C4 entities»](screenshots/07-c4-tree.png)
 
-**Качество и надёжность.** Сквозной e2e: **API 307/307, браузер 312/312 — PASS**
+**Диаграмма трассируемости** — вид Crosscutting (нотация Traceability): связи требований/решений
+с элементами:
+
+![Диаграмма трассируемости](screenshots/08-traceability.png)
+
+**Качество и надёжность.** Сквозной e2e: **API 313/313, браузер 309/309 — PASS**
 (детерминированно: `mode=mock`, `runner=local`, стаб-docker). Деплой на farm:
 smoke **13/13**. Видео-демонстрации — `archide-demo.mp4` (light) и `archide-demo-dark.mp4`
 (dark).

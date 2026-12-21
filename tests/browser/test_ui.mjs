@@ -2313,7 +2313,19 @@ async function runAuthGuard(browser) {
     check('Ф12.1 health stays open with OIDC on', health === 200, String(health));
     await page.close();
   } finally {
-    await putConfig({ auth: { mode: "none" } });
+    // Under OIDC the config PUT is guarded (no session with an unreachable IdP), so
+    // reset the file directly — the runner exposes the data dir via ARCHIDE_DATA.
+    const data = process.env.ARCHIDE_DATA;
+    if (data) {
+      try {
+        const cfgPath = path.join(data, 'config.json');
+        const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+        cfg.auth = { ...(cfg.auth || {}), mode: 'none' };
+        fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+      } catch (e) { /* ignore */ }
+    } else {
+      await putConfig({ auth: { mode: 'none' } });
+    }
   }
 }
 
