@@ -2448,7 +2448,7 @@ def main() -> int:
     # under OIDC, another identity cannot reach it via a spoofed ?user=/body user (IDOR).
     _bs, _bh, _bc, _bb = req_cookies("POST", "/api/docs",
                                      {"user": "bob", "name": "bob-secret.md",
-                                      "content": "Секретный план: заявка REQ-9 на командировку в Alauda."})
+                                      "content": "Секретный план: заявка СЕКРЕТ-BOB-777 на командировку в Alauda."})
     bob_doc = json.loads(_bb or b"{}").get("id")
 
     put_config({"auth": {"mode": "oidc", "issuer": idp_url, "client_id": "archide-web",
@@ -2483,26 +2483,31 @@ def main() -> int:
         st_a, _h2, _c2, body = req_cookies("GET", "/api/agents", cookies=session)
         check("Ф12.1 с сессией защищённый API доступен", st_a == 200, str(st_a))
 
-        # Ф12.2: per-user isolation under OIDC — the session identity wins over a
+        # Ф12.1b: per-user isolation under OIDC — the session identity wins over a
         # spoofed ?user=/body user (no IDOR into another architect's documents).
         _s, _h, _c, raw = req_cookies("GET", "/api/docs?user=bob", cookies=session)
         listed = [d.get("id") for d in (json.loads(raw or b"{}").get("docs") or [])]
-        check("Ф12.2 IDOR: сессия не видит документы другого пользователя через ?user=",
+        check("Ф12.1b IDOR: сессия не видит документы другого пользователя через ?user=",
               bob_doc not in listed, f"bob_doc={bob_doc} listed={listed}")
         st_d, _h, _c, _b = req_cookies("GET", f"/api/docs/{bob_doc}?user=bob", cookies=session)
-        check("Ф12.2 IDOR: GET /api/docs/<чужой> с ?user= не отдаёт документ", st_d == 404, str(st_d))
+        check("Ф12.1b IDOR: GET /api/docs/<чужой> с ?user= не отдаёт документ", st_d == 404, str(st_d))
         _s, _h, _c, rb = req_cookies("POST", "/api/rag/search",
-                                     {"user": "bob", "query": "заявка командировку"}, cookies=session)
+                                     {"user": "bob", "query": "СЕКРЕТ-BOB-777"}, cookies=session)
         rres = json.loads(rb or b"{}").get("results") or []
-        check("Ф12.2 IDOR: /api/rag/search не ищет чужие документы по spoofed user",
+        check("Ф12.1b IDOR: /api/rag/search не ищет чужие документы по spoofed user",
               all(r.get("doc") != bob_doc for r in rres), str(rres)[:140])
+        _s, _h, _c, ab = req_cookies("POST", "/api/rag/answer",
+                                     {"user": "bob", "query": "СЕКРЕТ-BOB-777"}, cookies=session)
+        achunks = json.loads(ab or b"{}").get("chunks") or []
+        check("Ф12.1b IDOR: /api/rag/answer не отвечает по чужим документам",
+              all((c or {}).get("doc") != bob_doc for c in achunks), str(achunks)[:140])
 
-        # Ф12.2: an unauthenticated PUT must not overwrite the config (e.g. disable OIDC
+        # Ф12.1b: an unauthenticated PUT must not overwrite the config (e.g. disable OIDC
         # or repoint llm.base_url to exfiltrate the api_key).
         st_p, _h, _c, _b = req_cookies("PUT", "/api/config", {"auth": {"mode": "none"}})
-        check("Ф12.2 do_PUT без сессии не может изменить конфиг (401)", st_p == 401, str(st_p))
+        check("Ф12.1b do_PUT без сессии не может изменить конфиг (401)", st_p == 401, str(st_p))
         st_pp, _h, _c, _b = req_cookies("PUT", "/api/projects/evil", {"name": "evil"})
-        check("Ф12.2 do_PUT проектов без сессии отклоняется (401)", st_pp == 401, str(st_pp))
+        check("Ф12.1b do_PUT проектов без сессии отклоняется (401)", st_pp == 401, str(st_pp))
 
         prompts = [line for line in idp_log.read_text().splitlines() if line.strip()]
         check("Ф12.1 код обменивается на токен у IdP",
