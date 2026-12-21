@@ -89,7 +89,8 @@ In depth: starting concept — [`docs/releases/r0-prototype/STARTING_CONCEPT.md`
 ## Screenshots
 
 End-to-end scenario: login → configure (model, limits) → new project → reconstruct
-MLScan → agent events → the C4 model in Mermaid and on the canvas with level switching.
+MLScan → agent events → the C4 model in the SVG graph and Mermaid with level switching,
+entity navigation and a traceability diagram.
 
 **System setup — model and limits** (agent, LLM model, mode, runner, context limits):
 
@@ -103,9 +104,9 @@ MLScan → agent events → the C4 model in Mermaid and on the canvas with level
 
 ![C4 in Mermaid (light)](docs/screenshots/03-c4-mermaid-light.png)
 
-**C4 on the interactive canvas** (dark theme) — 24 containers + external systems/actors:
+**C4 in the SVG graph** (default renderer; the second is Mermaid) — the server-side MLScan model:
 
-![C4 canvas (dark)](docs/screenshots/04-c4-canvas-dark.png)
+![C4 in the SVG graph](docs/screenshots/04-c4-svg.png)
 
 **C4 levels** — Landscape → Container → Component, each level a different diagram:
 
@@ -115,9 +116,13 @@ MLScan → agent events → the C4 model in Mermaid and on the canvas with level
 
 ![Processes → Mermaid sequenceDiagram](docs/screenshots/06-process-sequence.png)
 
-**Per-level element limit** — the Container view capped at "≤ 8" (of 24 containers) so a dense level stays readable:
+**The "C4 entities" tree** — a navigator: picking an entity highlights it on the diagram (or opens the view/level that has it):
 
-![Per-level element limit](docs/screenshots/07-c4-limit.png)
+![C4 entities tree](docs/screenshots/07-c4-tree.png)
+
+**Traceability diagram** — the Crosscutting view (Traceability notation): requirement/decision links to elements:
+
+![Traceability diagram](docs/screenshots/08-traceability.png)
 
 ## Documentation
 
@@ -125,10 +130,10 @@ MLScan → agent events → the C4 model in Mermaid and on the canvas with level
 |---|---|
 | [`docs/PROJECT_OVERVIEW.md`](docs/PROJECT_OVERVIEW.md) | **project overview**: idea, approach, architecture, results with screenshots, difficulties, next steps (Russian) |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | **roadmap**: priorities, statuses, done criteria (Russian) |
-| [`docs/RELEASES.md`](docs/RELEASES.md) | **releases (index)**: R0 → current (R16) and next steps |
-| [`docs/releases/`](docs/releases/r16-mermaid-c4/ARCHITECTURE.md) | **per-release directory**: `ARCHITECTURE.md`, `IMPLEMENTATION.md`, `NOTES.md` (R0…R16) |
+| [`docs/RELEASES.md`](docs/RELEASES.md) | **releases (index)**: R0 → current (R19) and next steps |
+| [`docs/releases/`](docs/releases/r17-graph-projections/ARCHITECTURE.md) | **per-release directory**: `ARCHITECTURE.md`, `IMPLEMENTATION.md`, `NOTES.md` (R0…R19) |
 | [`docs/releases/r0-prototype/STARTING_CONCEPT.md`](docs/releases/r0-prototype/STARTING_CONCEPT.md) | **starting concept (R0)**: the original idea |
-| [`docs/adr/README.md`](docs/adr/README.md) | **architecture decision records (ADR-0001…0021)** |
+| [`docs/adr/README.md`](docs/adr/README.md) | **architecture decision records (ADR-0001…0024)** |
 | [`docs/GRAPH_MODEL.md`](docs/GRAPH_MODEL.md) | **graph model**: organisation, reconstruction, validation, synthesis; RAG integration and data trustworthiness (Russian) |
 | [`docs/PRODUCT_CONCEPT.md`](docs/PRODUCT_CONCEPT.md) | **full product concept** and the staged development logic (Russian) |
 | [`docs/RECONSTRUCTION_AGENT.md`](docs/RECONSTRUCTION_AGENT.md) | **reconstruction agent**: prompts, error detection/fixing, correcting human edits (Russian) |
@@ -155,14 +160,22 @@ Implemented in `archide-poc/`:
 - **UI:** workspaces, command palette, inspector, entity tree, projects, agent feed;
   the graph level by level over C4 with breadcrumbs, zoom and source switching
   (all/code/docs).
-- **C4 visualisation (R12–R16):** Structurizr-style views
+- **C4 visualisation (R12–R17):** Structurizr-style views
   (`landscape`/`context`/`container`/`component` — one level per diagram, a scope
-  boundary, externals outside, drill-down); a **Mermaid** diagram
-  (`flowchart` + `subgraph` zones) as the default renderer — it fits the window
-  width, scrolls vertically and zooms (−/%/+/fit, Ctrl/⌘+wheel); an interactive
-  **canvas** renderer (cards/edges, camera, drag/add/connect, culling/LOD, an a11y
-  mirror) and a self-contained **SVG** for aspect notations; boundary grouping and
-  `group` zones.
+  boundary, externals outside, drill-down); C4 renderers are the **SVG graph**
+  (default, level navigation) and **Mermaid** (`flowchart` + `subgraph` zones); the
+  **SVG** also draws the aspect notations (ER/BPMN/state/tree/table/sequence/
+  Traceability). The "C4 entities" tree is a navigator. The interactive canvas
+  renderer was removed in **R16.4**.
+- **Diagrams as graph projections (R17, ADR-0022):** a diagram edit is an
+  **instruction** (`add`/`remove`/`rename`/`retype`/`connect`) through the edit gate
+  → graph → re-projection.
+- **Trustworthy service links (R18, ADR-0023):** reconstructed from **standard
+  deployment artifacts** (`backend/relations.py`: env refs, NetworkPolicy,
+  Ingress/Gateway, docker-compose); a trust filter drops uncorroborated edges.
+- **GraphRAG (R19, ADR-0024):** documents are linked to graph nodes; a query finds
+  entities → k-hop subgraph → hybrid retrieval (lexical + linked chunks) → the answer
+  cites graph nodes and HMAC chunk markers; tokenisation covers Cyrillic and short IDs.
 
 Not implemented yet (see [`docs/RELEASES.md`](docs/RELEASES.md) and the ADRs): parts
 flagged as unfinished in the releases.
@@ -213,8 +226,8 @@ After any sufficiently large change the e2e run is mandatory (see [`AGENTS.md`](
 ## Releases (short)
 
 The project's history as a series of releases — from prototype (`R0`) to the
-current version (`R16`): [`docs/RELEASES.md`](docs/RELEASES.md). Decisions —
-[`docs/adr/`](docs/adr/README.md) (ADR-0001…0021).
+current version (`R19`): [`docs/RELEASES.md`](docs/RELEASES.md). Decisions —
+[`docs/adr/`](docs/adr/README.md) (ADR-0001…0024).
 
 ## Repository layout
 
@@ -224,14 +237,14 @@ AGENTS.md            mandatory rules for the agent (e2e, tests, agreement)
 docs/                project documentation
   RELEASES.md          release index (see docs/releases/)
   releases/            one directory per release: ARCHITECTURE.md · IMPLEMENTATION.md · NOTES.md
-  adr/                 architecture decision records (ADR-0001…0021)
+  adr/                 architecture decision records (ADR-0001…0024)
 tests/               end-to-end tests (API + browser) + the run_e2e.sh orchestrator
 archide-poc/         the working PoC (server, agents, UI)
   server.py          stdlib HTTP: UI + API + sandbox + LLM gateway
   backend/           model/validation/runner/merge/gateway/…
   agent/             the built-in agent (stdlib) + Dockerfile
   agents/kilo/       the Kilo Code CLI sandbox + Dockerfile
-  frontend/          the UI (no build step) + the C4 renderer (Mermaid · canvas · SVG)
+  frontend/          the UI (no build step) + C4 renderer (SVG graph · Mermaid) + SVG aspect notations
 ```
 
 ## Status
