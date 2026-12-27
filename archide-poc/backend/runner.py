@@ -13,6 +13,7 @@ cancellation.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -24,9 +25,9 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from . import agents, config as config_mod, gateway, runtime, sandbox
+from . import agents, config as config_mod, gateway, processors, runtime, sandbox
 from .compress import compress
-from .context import collect_files
+from .context import collect_files, token_count, recent_files
 from .merge import merge_graphs, coverage_targets, coverage_report, next_steps
 from .seed import seed_structure
 
@@ -184,6 +185,52 @@ def resolve_repo(repo: str) -> tuple[Path, tempfile.TemporaryDirectory | None]:
     if not path.is_dir():
         raise NotADirectoryError(f"not a directory: {repo}")
     return path, None
+
+
+def _ignore_digest(repo: Path) -> str:
+    """sha256 over the repository's own ignore files (for pinning, G1/ADR-0029)."""
+    digest = hashlib.sha256()
+    for name in (".archideignore", ".ignore", ".gitignore"):
+        path = repo / name
+        if path.is_file():
+            digest.update(name.encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(path.read_bytes())
+            digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def _trust_ignore(is_remote: bool, ctx_cfg: dict, repo: Path) -> tuple[bool, str]:
+    """Whether the repository's own ignore files may be trusted (G1/ADR-0029).
+
+    A cloned (remote) repository's ignore files are **not** trusted unless the
+    operator opts in; a pinned content hash must then match. Local checkouts are trusted.
+    """
+    if not is_remote:
+        return True, "local"
+    if not ctx_cfg.get("trust_remote_ignore"):
+        return False, "remote-untrusted"
+    pin = str(ctx_cfg.get("trusted_ignore_sha256") or "").strip()
+    if pin and _ignore_digest(repo) != pin:
+        return False, "remote-hash-mismatch"
+    return True, "remote-trusted"
+
+
+def _budget_meta(raw_files, ctx_cfg: dict, emit) -> dict:
+    """G1/ADR-0026: approximate token count plus an optional context budget check.
+
+    Warns (event) when ``context.token_budget`` is exceeded, and fails the run
+    when ``context.token_budget_strict`` is set. Returns the numbers to record in
+    the run meta.
+    """
+    tokens = token_count(raw_files)
+    budget = int(ctx_cfg.get("token_budget", 0) or 0)
+    over = bool(budget and tokens > budget)
+    if over:
+        emit("error", f"context token budget exceeded: ~{tokens} tokens > budget {budget}")
+        if ctx_cfg.get("token_budget_strict"):
+            raise RuntimeError(f"context token budget exceeded: ~{tokens} > {budget} tokens")
+    return {"tokens": tokens, "token_budget": budget, "over_budget": over}
 
 
 def _constraints(ctx_cfg: dict, files: int) -> dict:
@@ -488,6 +535,10 @@ def reconstruct(repo: str, agent_id: str, cfg: dict, run=None, options: dict | N
     try:
         emit("status", f"repository ready: {repo_path.name}")
         ctx_cfg = dict(cfg.get("context", {}) or {})
+        is_remote = tmp is not None
+        trust_ignore, trust_reason = _trust_ignore(is_remote, ctx_cfg, repo_path)
+        if is_remote and not trust_ignore:
+            emit("status", f"remote repository: its own ignore files are not trusted ({trust_reason})")
         options = options or {}
         if options.get("aspect_list") is not None and "aspect_list" in options:
             # an explicit empty list means "base pass only" (fast acceptance runs)
@@ -510,10 +561,14 @@ def reconstruct(repo: str, agent_id: str, cfg: dict, run=None, options: dict | N
 
         # ---- pass 1: reconstruct from source code (or design from documents)
         emit("status", "collecting source files…")
-        raw_code_files = collect_files(repo_path, include_docs=False)
+        recent = recent_files(repo_path)            # G1/ADR-0027: changed files get priority
+        if recent:
+            emit("status", f"git: {len(recent)} recently-changed file(s) prioritised")
+        raw_code_files = collect_files(repo_path, include_docs=False, recent=recent,
+                                       trust_ignore=trust_ignore)
         design_mode = False
         if not raw_code_files and ctx_cfg.get("design_from_docs", True):
-            design_docs = collect_files(repo_path, docs_only=True)
+            design_docs = collect_files(repo_path, docs_only=True, trust_ignore=trust_ignore)
             if design_docs:
                 design_mode = True
                 raw_code_files = design_docs
@@ -521,9 +576,14 @@ def reconstruct(repo: str, agent_id: str, cfg: dict, run=None, options: dict | N
                                f"{len(design_docs)} document(s)")
         if not raw_code_files:
             raise RuntimeError("no readable source files or documents found in the repository")
+        raw_code_files, proc_report = processors.apply(raw_code_files, ctx_cfg.get("processors") or [])
+        budget_meta = _budget_meta(raw_code_files, ctx_cfg, emit)
         if not design_mode:
             emit("status", f"collected {len(raw_code_files)} source files; compressing context…")
         code_files, code_report = _prepare(raw_code_files, ctx_cfg)
+        code_report.update(budget_meta)
+        code_report["recent_files"] = len(recent)
+        code_report["processors"] = proc_report.get("processed", [])
         emit(
             "status",
             f"pass 1/2 - {'design from documents' if design_mode else 'source code'}: "
@@ -619,8 +679,10 @@ def reconstruct(repo: str, agent_id: str, cfg: dict, run=None, options: dict | N
             compare_docs = False
         if compare_docs:
             emit("status", "collecting documentation…")
-            docs_files = collect_files(repo_path, docs_only=True)
+            docs_files = collect_files(repo_path, docs_only=True, trust_ignore=trust_ignore)
             if docs_files:
+                docs_files, _ = processors.apply(docs_files, ctx_cfg.get("processors") or [])
+                _budget_meta(docs_files, ctx_cfg, emit)
                 docs_files, docs_report = _prepare(docs_files, ctx_cfg)
                 emit(
                     "status",

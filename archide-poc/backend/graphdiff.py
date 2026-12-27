@@ -19,6 +19,8 @@ and the requirements the target claims to satisfy must be covered by the result.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 
 from . import slice as slice_mod
@@ -180,4 +182,62 @@ def diff(target: dict, result: dict, scope: str | None = None) -> dict:
         "extra": extra[:50],
         "changed": changed[:50],
         "verdict": "ok" if not blocking and not changed and not uncovered else "gaps",
+    }
+
+
+def _sha(graph) -> str:
+    return hashlib.sha256(
+        json.dumps(graph or {}, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+
+def delta(before: dict, after: dict) -> dict:
+    """Temporal delta of two graph versions (G3/ADR-0039): Before → Delta → After.
+
+    Identity is the node/edge **id**; ``changed`` = same id with different attributes;
+    ``moved`` = same id with a different ``parent``. Deterministic; carries a receipt.
+    """
+    b, a = before or {}, after or {}
+    b_nodes = {n["id"]: n for n in (b.get("nodes") or []) if n.get("id")}
+    a_nodes = {n["id"]: n for n in (a.get("nodes") or []) if n.get("id")}
+
+    def brief(node):
+        return {"id": node["id"], "type": node.get("type"), "name": node.get("name"),
+                "aspect": _aspect_of(node.get("type"))}
+
+    added = [brief(a_nodes[i]) for i in sorted(set(a_nodes) - set(b_nodes))]
+    removed = [brief(b_nodes[i]) for i in sorted(set(b_nodes) - set(a_nodes))]
+    changed, moved = [], []
+    for node_id in sorted(set(b_nodes) & set(a_nodes)):
+        bn, an = b_nodes[node_id], a_nodes[node_id]
+        fields = {k: {"before": bn.get(k), "after": an.get(k)}
+                  for k in ("type", "name", "description")
+                  if str(bn.get(k) or "") != str(an.get(k) or "")}
+        if fields:
+            changed.append({"id": node_id, "type": an.get("type") or bn.get("type"), "fields": fields})
+        if (bn.get("parent") or None) != (an.get("parent") or None):
+            moved.append({"id": node_id, "from": bn.get("parent"), "to": an.get("parent")})
+
+    def ekey(edge):
+        return (edge.get("source"), edge.get("type"), edge.get("target"))
+
+    b_edges = {ekey(e): e for e in (b.get("edges") or [])}
+    a_edges = {ekey(e): e for e in (a.get("edges") or [])}
+
+    def ebrief(key):
+        return {"source": key[0], "type": key[1], "target": key[2]}
+
+    edges_added = [ebrief(k) for k in sorted(set(a_edges) - set(b_edges), key=str)]
+    edges_removed = [ebrief(k) for k in sorted(set(b_edges) - set(a_edges), key=str)]
+
+    total = len(added) + len(removed) + len(changed) + len(moved) + len(edges_added) + len(edges_removed)
+    return {
+        "before": {"nodes": len(b_nodes), "edges": len(b_edges)},
+        "after": {"nodes": len(a_nodes), "edges": len(a_edges)},
+        "added": added, "removed": removed, "changed": changed, "moved": moved,
+        "edges": {"added": edges_added, "removed": edges_removed},
+        "summary": {"added": len(added), "removed": len(removed), "changed": len(changed),
+                    "moved": len(moved), "edges_added": len(edges_added),
+                    "edges_removed": len(edges_removed)},
+        "receipt": {"before_sha256": _sha(b), "after_sha256": _sha(a)},
+        "verdict": "changed" if total else "unchanged",
     }

@@ -143,10 +143,35 @@ GRAPH>>>
 Derive `{aspect}` strictly from the sources that follow."""
 
 
+def directory_structure(files) -> str:
+    """A directory tree of the provided files, so structure precedes contents.
+
+    Seeing the tree first lets the model reason about the project's shape before it
+    reads file bodies (the same "structure first" idea as Repomix's output; G1).
+    """
+    tree: dict = {}
+    for path, _content in files:
+        node = tree
+        for part in str(path).split("/"):
+            node = node.setdefault(part, {})
+    lines: list[str] = []
+
+    def walk(node: dict, prefix: str) -> None:
+        items = sorted(node.items())
+        for index, (name, child) in enumerate(items):
+            last = index == len(items) - 1
+            lines.append(f"{prefix}{'└── ' if last else '├── '}{name}")
+            walk(child, prefix + ("    " if last else "│   "))
+
+    walk(tree, "")
+    return "\n".join(lines)
+
+
 def _sources_block(files, max_chars: int = 60000) -> str:
     if not files:
         return ""
-    parts = ["\n## Relevant sources for this aspect", ""]
+    parts = ["\n## Repository structure", "```", directory_structure(files), "```",
+             "\n## Relevant sources for this aspect", ""]
     total = 0
     for path, content in files:
         block = f"### FILE: {path}\n```\n{content}\n```"

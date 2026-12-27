@@ -314,6 +314,146 @@ def main() -> int:
     check("R11/A2.5 seed derives service→service edges from standard deployment artifacts",
           st == 200 and ("api", "orch") in redges and r["validation"]["ok"] is True, f"{st} {sorted(redges)}")
 
+    # R18.1 - relationship fidelity: Helm values, code HTTP clients, namespace-level flows
+    st, r = req("POST", "/api/seed", {"name": "helmrel", "files": [
+        {"path": "svc/main.py", "content": "print(1)\n"},
+        {"path": "chart/Chart.yaml", "content": "name: mychart\nversion: 0.1.0\n"},
+        {"path": "chart/values.yaml", "content": "app: api\npeer:\n  host: api\n"},
+        {"path": "chart/templates/api.yaml", "content": "kind: Deployment\nmetadata:\n"
+         "  name: {{ .Values.app }}\n  labels:\n    app: {{ .Values.app }}\n"},
+        {"path": "chart/templates/orch.yaml", "content": "kind: Deployment\nmetadata:\n  name: orch\n"
+         "  labels:\n    app: orch\nspec:\n  template:\n    spec:\n      containers:\n      - env:\n"
+         "        - name: API_URL\n          value: http://{{ .Values.peer.host }}.dev.svc:8080\n"},
+    ]})
+    hg = r.get("graph") or {}
+    hnames = {n.get("name") for n in hg.get("nodes", []) if n.get("type") == "Container"}
+    hedges = {(e["source"].split("/")[-1], e["target"].split("/")[-1])
+              for e in hg.get("edges", []) if e.get("type") == "depends_on"}
+    check("R18.1 relations render Helm values before parsing",
+          st == 200 and "api" in hnames and ("orch", "api") in hedges
+          and r["validation"]["ok"] is True, f"{st} names={sorted(hnames)} edges={sorted(hedges)}")
+
+    st, r = req("POST", "/api/seed", {"name": "httpclient", "files": [
+        {"path": "svc/api/deploy.yaml", "content": "kind: Deployment\nmetadata:\n  name: api\n"
+         "  labels:\n    app: api\n"},
+        {"path": "svc/orch/deploy.yaml", "content": "kind: Deployment\nmetadata:\n  name: orch\n"
+         "  labels:\n    app: orch\n"},
+        {"path": "svc/api/main.py", "content": "import requests\n"
+         "r = requests.get('http://orch.dev.svc:8080/run')\n"},
+    ]})
+    cg = r.get("graph") or {}
+    cedges = {(e["source"].split("/")[-1], e["target"].split("/")[-1])
+              for e in cg.get("edges", []) if e.get("type") == "depends_on"}
+    check("R18.1 relations treat in-code HTTP clients as a confirming signal",
+          st == 200 and ("api", "orch") in cedges and r["validation"]["ok"] is True, f"{st} {sorted(cedges)}")
+
+    st, r = req("POST", "/api/seed", {"name": "nsflow", "files": [
+        {"path": "svc/main.py", "content": "print(1)\n"},
+        {"path": "k8s/api.yaml", "content": "kind: Deployment\nmetadata:\n  name: api\n"
+         "  namespace: dev\n  labels:\n    app: api\n"},
+        {"path": "k8s/orch.yaml", "content": "kind: Deployment\nmetadata:\n  name: orch\n"
+         "  namespace: dev\n  labels:\n    app: orch\n"},
+        {"path": "k8s/np.yaml", "content": "kind: CiliumNetworkPolicy\nmetadata:\n  name: np\n"
+         "spec:\n  endpointSelector:\n    matchLabels:\n      app: orch\n  ingress:\n  - fromEndpoints:\n"
+         "    - matchLabels:\n        io.kubernetes.pod.namespace: dev\n"},
+    ]})
+    ng = r.get("graph") or {}
+    nedges = {(e["source"].split("/")[-1], e["target"].split("/")[-1])
+              for e in ng.get("edges", []) if e.get("type") == "depends_on"}
+    check("R18.1 relations resolve namespace-level policy flows via the ns→service map",
+          st == 200 and ("api", "orch") in nedges and r["validation"]["ok"] is True, f"{st} {sorted(nedges)}")
+
+    st, r = req("POST", "/api/seed", {"name": "comments", "files": [
+        {"path": "svc/main.py", "content": "print(1)\n"},
+        {"path": "k8s/api.yaml", "content": "# api service\napiVersion: apps/v1\nkind: Deployment\n"
+         "metadata:\n  name: api\n  labels:\n    app: api\n"},
+        {"path": "k8s/orch.yaml", "content": "# orch service\napiVersion: apps/v1\nkind: Deployment\n"
+         "metadata:\n  name: orch\n  labels:\n    app: orch\n"
+         "spec:\n  template:\n    spec:\n      containers:\n      - env:\n"
+         "        - name: API_URL\n          value: http://api.dev.svc:8080\n"},
+    ]})
+    cmg = r.get("graph") or {}
+    cmedges = {(e["source"].split("/")[-1], e["target"].split("/")[-1])
+               for e in cmg.get("edges", []) if e.get("type") == "depends_on"}
+    check("R18.1 relations parse manifests whose kind is not the first line",
+          st == 200 and ("orch", "api") in cmedges and r["validation"]["ok"] is True, f"{st} {sorted(cmedges)}")
+
+    st, r = req("POST", "/api/seed", {"name": "polname", "files": [
+        {"path": "svc/main.py", "content": "print(1)\n"},
+        {"path": "k8s/np.yaml", "content": "kind: NetworkPolicy\nmetadata:\n  name: frontend-egress-policy\n"
+         "spec:\n  podSelector:\n    matchLabels:\n      app: frontend\n  egress:\n  - to:\n"
+         "    - podSelector:\n        matchLabels:\n          app: backend\n"},
+        {"path": "k8s/a.yaml", "content": "kind: Deployment\nmetadata:\n  name: frontend\n  labels:\n    app: frontend\n"},
+        {"path": "k8s/b.yaml", "content": "kind: Deployment\nmetadata:\n  name: backend\n  labels:\n    app: backend\n"},
+    ]})
+    pg = r.get("graph") or {}
+    pnames = {n.get("name") for n in pg.get("nodes", []) if n.get("type") == "Container"}
+    pedges = {(e["source"].split("/")[-1], e["target"].split("/")[-1])
+              for e in pg.get("edges", []) if e.get("type") == "depends_on"}
+    check("R18.1 relations use app labels (not policy names) and honour egress direction",
+          st == 200 and "frontend-egress-policy" not in pnames and ("frontend", "backend") in pedges
+          and r["validation"]["ok"] is True, f"{st} names={sorted(pnames)} edges={sorted(pedges)}")
+
+    st, r = req("POST", "/api/seed", {"name": "httpnames", "files": [
+        {"path": "svc/llm-guard/deploy.yaml", "content": "kind: Deployment\nmetadata:\n  name: llm-guard\n"
+         "  labels:\n    app: llm-guard\n"},
+        {"path": "svc/workspace-svc/deploy.yaml", "content": "kind: Deployment\nmetadata:\n  name: workspace-svc\n"
+         "  labels:\n    app: workspace-svc\n"},
+        {"path": "svc/llm-guard/main.py", "content": "import os, requests\n"
+         "a = requests.get('http://workspace-svc.dev.svc:8080/run')\n"
+         "b = os.getenv('WORKSPACE_SVC_URL')\n"},
+    ]})
+    hng = r.get("graph") or {}
+    hnedges = {(e["source"].split("/")[-1], e["target"].split("/")[-1])
+               for e in hng.get("edges", []) if e.get("type") == "depends_on"}
+    check("R18.1 relations attribute in-code clients to hyphenated/underscored service names",
+          st == 200 and ("llm-guard", "workspace-svc") in hnedges and r["validation"]["ok"] is True,
+          f"{st} {sorted(hnedges)}")
+
+    st, r = req("POST", "/api/seed", {"name": "ownerdeep", "files": [
+        {"path": "svc/platform-tools/deploy.yaml", "content": "kind: Deployment\nmetadata:\n"
+         "  name: platform-tools\n  labels:\n    app: platform-tools\n"},
+        {"path": "svc/llm-guard/deploy.yaml", "content": "kind: Deployment\nmetadata:\n  name: llm-guard\n"
+         "  labels:\n    app: llm-guard\n"},
+        {"path": "svc/workspace-svc/deploy.yaml", "content": "kind: Deployment\nmetadata:\n  name: workspace-svc\n"
+         "  labels:\n    app: workspace-svc\n"},
+        {"path": "platform-tools/llm-guard/main.py", "content": "import requests\n"
+         "r = requests.get('http://workspace-svc.dev.svc:8080')\n"},
+    ]})
+    odg = r.get("graph") or {}
+    odedges = {(e["source"].split("/")[-1], e["target"].split("/")[-1])
+               for e in odg.get("edges", []) if e.get("type") == "depends_on"}
+    check("R18.1 relations owns a code file by the path segment closest to it",
+          st == 200 and ("llm-guard", "workspace-svc") in odedges
+          and ("platform-tools", "workspace-svc") not in odedges
+          and r["validation"]["ok"] is True, f"{st} {sorted(odedges)}")
+
+    st, r = req("POST", "/api/seed", {"name": "nestedhelm", "files": [
+        {"path": "svc/main.py", "content": "print(1)\n"},
+        {"path": "chart/Chart.yaml", "content": "name: mychart\nversion: 0.1.0\n"},
+        {"path": "chart/values.yaml", "content": "app: api\npeer:\n  host: api\n"},
+        {"path": "chart/common-values.yaml", "content": "app: WRONG\npeer:\n  host: WRONG\n"},
+        {"path": "chart/templates/deploy/api.yaml", "content": "kind: Deployment\nmetadata:\n"
+         "  name: {{ .Values.app }}\n  labels:\n    app: {{ .Values.app }}\n"},
+        {"path": "chart/templates/deploy/orch.yaml", "content": "kind: Deployment\nmetadata:\n  name: orch\n"
+         "  labels:\n    app: orch\nspec:\n  template:\n    spec:\n      containers:\n      - env:\n"
+         "        - name: API_URL\n          value: http://{{ .Values.peer.host }}.dev.svc:8080\n"},
+    ]})
+    nhg = r.get("graph") or {}
+    nhnames = {n.get("name") for n in nhg.get("nodes", []) if n.get("type") == "Container"}
+    nhedges = {(e["source"].split("/")[-1], e["target"].split("/")[-1])
+               for e in nhg.get("edges", []) if e.get("type") == "depends_on"}
+    check("R18.1 relations render nested template dirs with the exact values.yaml",
+          st == 200 and "api" in nhnames and "WRONG" not in nhnames and ("orch", "api") in nhedges
+          and r["validation"]["ok"] is True, f"{st} names={sorted(nhnames)} edges={sorted(nhedges)}")
+
+    sys.path.insert(0, str(POC))
+    from backend.relations import _flat_values as _fv
+    _vals = _fv("svc:\n  ports:\n  - name: http\n  type: ClusterIP\ntag: v1#x\n")
+    check("R18.1 relations parse nested/list Helm values and keep '#' inside scalars",
+          _vals.get("svc.ports.name") == "http" and _vals.get("svc.type") == "ClusterIP"
+          and _vals.get("tag") == "v1#x", str(_vals))
+
     # R11/A2.4 - the deterministic seed floor is preserved through the LLM base pass
     sys.path.insert(0, str(POC))
     import backend.runner as _runner
@@ -3254,6 +3394,85 @@ def main() -> int:
     check("Ф4.10 reconciler reduces divergences",
           st == 200 and conv.get("before", 0) >= 1 and conv.get("after", 99) < conv.get("before", 0), str(conv))
 
+    # C11 - the reviewer is grounded in the project's documents (RAG), not only internal integrity
+    req("POST", "/api/docs", {"user": "c11user", "name": "reqs.md", "kind": "md",
+                              "content": "- REQ-1: the system shall log every login\n"
+                                         "- REQ-2: the system shall encrypt data at rest\n"})
+    req("PUT", "/api/models/c11model", {"graph": {"nodes": [
+        {"id": "sys://c11", "type": "System", "name": "C11", "parent": None, "evidence": ["a"]},
+    ], "edges": []}})
+    st, r = req("POST", "/api/models/c11model/review", {"user": "c11user"})
+    kinds = [i.get("kind") for i in (r.get("issues") or [])]
+    check("C11 the agent review flags documented requirements missing from the model",
+          st == 200 and kinds.count("doc_gap") == 2, str(kinds))
+    added = [p for p in (r.get("proposals") or []) if p.get("op") == "add_node"]
+    check("C11 the review proposes the missing requirements for reconciliation",
+          len(added) == 2, str(added)[:160])
+    st, r = req("POST", "/api/models/c11model/reconcile", {"apply": True, "user": "c11user"})
+    conv = r.get("convergence") or {}
+    _, r2 = req("POST", "/api/models/c11model/review", {"user": "c11user"})
+    kinds2 = [i.get("kind") for i in (r2.get("issues") or [])]
+    check("C11 reconciling closes the documentation gap",
+          st == 200 and r.get("applied") == 2 and "doc_gap" not in kinds2
+          and "uncovered_requirement" in kinds2, f"applied={r.get('applied')} {conv} after={kinds2}")
+
+    req("PUT", "/api/models/c11mod2", {"graph": {"nodes": [
+        {"id": "sys://c11b", "type": "System", "name": "C11B", "parent": None, "evidence": ["a"]},
+        {"id": "req://c11b/REQ-9", "type": "Requirement", "name": "REQ-9", "parent": "sys://c11b",
+         "description": "quantum doorbell synchronisation", "evidence": ["a"]},
+    ], "edges": []}})
+    st, r = req("POST", "/api/models/c11mod2/review", {"user": "c11user"})
+    kinds = [i.get("kind") for i in (r.get("issues") or [])]
+    check("C11 the agent review flags a model requirement unsupported by the documents",
+          st == 200 and "ungrounded_requirement" in kinds, str(kinds))
+    st, r = req("POST", "/api/models/c11mod2/review")
+    kinds = [i.get("kind") for i in (r.get("issues") or [])]
+    check("C11 without documents the review stays purely internal",
+          st == 200 and "doc_gap" not in kinds and "ungrounded_requirement" not in kinds, str(kinds))
+
+    req("POST", "/api/docs", {"user": "c11dup", "name": "d1.md", "kind": "md",
+                              "content": "- REQ-1: the system shall persist drafts\n"})
+    req("POST", "/api/docs", {"user": "c11dup", "name": "d2.md", "kind": "md",
+                              "content": "- REQ-1: the system shall persist drafts\n"})
+    req("PUT", "/api/models/c11dup", {"graph": {"nodes": [
+        {"id": "sys://c11dup", "type": "System", "name": "C11Dup", "parent": None, "evidence": ["a"]},
+    ], "edges": []}})
+    st, r = req("POST", "/api/models/c11dup/review", {"user": "c11dup"})
+    kinds = [i.get("kind") for i in (r.get("issues") or [])]
+    added = [p for p in (r.get("proposals") or []) if p.get("op") == "add_node"]
+    check("C11 a documented requirement is a doc_gap once across documents",
+          st == 200 and kinds.count("doc_gap") == 1 and len(added) == 1, f"{kinds} {added}")
+
+    # D12 - acceptance: the target model vs a delivered result (graph-diff + conformance)
+    target = {"nodes": [
+        {"id": "sys://acc", "type": "System", "name": "Acc", "parent": None, "evidence": ["arch/system.md"]},
+        {"id": "component://acc/a", "type": "Component", "name": "A", "parent": "sys://acc", "evidence": ["src/a.py"]},
+        {"id": "component://acc/b", "type": "Component", "name": "B", "parent": "sys://acc", "evidence": ["src/b.py"]},
+    ], "edges": []}
+    delivered = {"nodes": [
+        {"id": "sys://acc", "type": "System", "name": "Acc", "parent": None, "evidence": ["arch/system.md"]},
+        {"id": "component://acc/a", "type": "Component", "name": "A", "parent": "sys://acc", "evidence": ["src/a.py"]},
+    ], "edges": []}
+    req("PUT", "/api/models/acc", {"graph": target})
+    st, r = req("POST", "/api/models/acc/acceptance", {"result": delivered})
+    check("D12 acceptance reports a gap when the delivered graph is incomplete",
+          st == 200 and r.get("verdict") == "gaps" and (r.get("diff") or {}).get("summary", {}).get("missing") == 1,
+          str(r)[:220])
+    check("D12 the acceptance report carries diff, conformance and coverage",
+          isinstance(r.get("diff"), dict) and isinstance(r.get("conformance"), dict)
+          and (r.get("coverage") or {}).get("total") >= 2, str(list(r.keys())))
+    st, r = req("POST", "/api/models/acc/acceptance", {"result": target})
+    check("D12 acceptance passes when the delivered graph matches the target",
+          st == 200 and r.get("verdict") == "ok"
+          and (r.get("diff") or {}).get("summary", {}).get("coverage") == 1.0, str(r)[:220])
+    req("PUT", "/api/models/acc-delivered", {"graph": delivered})
+    st, r = req("POST", "/api/models/acc/acceptance", {"result_model": "acc-delivered"})
+    check("D12 acceptance can compare against a saved delivered model",
+          st == 200 and r.get("verdict") == "gaps", str(r)[:160])
+    st, r = req("POST", "/api/models/acc/acceptance", {})
+    check("D12 acceptance rejects a missing result (400)",
+          st == 400, str(st))
+
     # Ф4.8 - custom aspects
     st, r = req("POST", "/api/metamodel/aspects",
                 {"name": "compliance", "node_types": ["Policy", "Control"], "edge_types": ["governs"]})
@@ -3308,6 +3527,508 @@ def main() -> int:
     st, loop = req("POST", "/api/models/gmodel/conformance-loop", {"node": "component://g/svc"})
     check("Ф5.5 conformance loop reports repair guidance",
           st == 200 and "gaps" in loop and "repair" in loop and loop.get("ok") is False, str(loop)[:160])
+
+    # G1 - context selection & safety (ideas from Repomix; ADR-0025)
+    import tempfile as _tf, pathlib as _pl, shutil as _sh
+    try:
+        from backend import context as _ctx, prompt as _pr, secrets as _sec
+        _g1_ok = True
+    except Exception as _exc:
+        _ctx = _pr = _sec = None
+        _g1_ok = False
+        print("G1 modules unavailable:", _exc)
+    check("G1 context selection & safety modules are present", _g1_ok,
+          "backend.context / backend.prompt / backend.secrets")
+
+    if _g1_ok:
+        repo = _pl.Path(_tf.mkdtemp())
+        (repo / "src").mkdir(); (repo / "vendor").mkdir(); (repo / "secrets").mkdir()
+        (repo / "src" / "app.py").write_text("import os\nprint('ok')\n")
+        (repo / "src" / "gen.py").write_text("y = 2\n")
+        (repo / "src" / "aws.py").write_text('AWS_KEY = "AKIAIOSFODNN7EXAMPLE"\n')
+        (repo / "vendor" / "lib.py").write_text("x = 1\n")
+        (repo / "secrets" / "conf.py").write_text("z = 3\n")
+        (repo / ".gitignore").write_text("src/gen.py\n")
+        (repo / ".archideignore").write_text("secrets/\n")
+
+        report: dict = {}
+        files = _ctx.collect_files(repo, report=report)
+        paths = [p for p, _ in files]
+        check("G1 collect honours ignore files (.gitignore + .archideignore)",
+              "src/app.py" in paths and "src/gen.py" not in paths
+              and not any(p.startswith("secrets/") for p in paths), str(paths))
+        check("G1 built-in defaults skip vendored directories",
+              not any(p.startswith("vendor/") for p in paths), str(paths))
+        check("G1 collect reports what it excluded",
+              isinstance(report.get("ignored"), list)
+              and any(e.get("path") == "src/gen.py" for e in report.get("ignored") or []),
+              str(report)[:200])
+        _ignored_paths = [e.get("path") for e in report.get("ignored") or []]
+        check("G1 collect reports each excluded file once",
+              len(_ignored_paths) == len(set(_ignored_paths)), str(_ignored_paths))
+        check("G1 built-in default exclusions are reported",
+              any(str(e.get("reason", "")).startswith("default:vendor")
+                  for e in report.get("ignored") or []), str(report.get("ignored"))[:200])
+        _fake = "token = " + chr(34) + "ghp_" + "a" * 36 + chr(34)
+        check("G1 secrets are excluded from the context",
+              not any(p == "src/aws.py" for p in paths) and _sec.find(_fake) is not None,
+              f"{paths} find={_sec.find(_fake)}")
+        _enc = _sec.find("-----BEGIN ENCRYPTED PRIVATE KEY-----")
+        _sk = _sec.find("sk-proj-" + "a" * 40)
+        check("G1 secrets cover encrypted private keys and modern OpenAI keys",
+              _enc == "private-key" and _sk == "openai-key", f"{_enc} / {_sk}")
+        custom = [p for p, _ in _ctx.collect_files(repo, ignore=["src/app.py"])]
+        check("G1 custom ignore patterns take precedence",
+              "src/app.py" not in custom and "src/gen.py" not in custom, str(custom))
+
+        tree = _pr.directory_structure(files)
+        block = _pr._sources_block([("src/app.py", "print(1)")])
+        check("G1 the prompt carries the directory structure before the files",
+              "app.py" in tree and "FILE" in block and block.index("app.py") < block.index("FILE"),
+              block[:200])
+
+        check("G1 token counting approximates chars/4",
+              _ctx.approx_tokens("x" * 40) == 10
+              and _ctx.token_count([("a.py", "x" * 40), ("b.py", "y" * 4)]) == 11,
+              str(_ctx.approx_tokens("x" * 40)))
+        _tt = _ctx.token_tree([("src/app.py", "x" * 40)])
+        check("G1 token tree annotates directories with token sums",
+              "src" in _tt and "[10 tok]" in _tt, _tt)
+
+        # G1 п.25 - git-awareness: recently-changed files are prioritised (ADR-0027)
+        import subprocess as _sp
+        _git = _sh.which("git")
+        grepo = _pl.Path(_tf.mkdtemp())
+        if _git:
+            (grepo / "a_old.py").write_text("old = 1\n")
+            _sp.run([_git, "-C", str(grepo), "init", "-q"], capture_output=True, text=True)
+            _sp.run([_git, "-C", str(grepo), "add", "a_old.py"], capture_output=True, text=True)
+            _sp.run([_git, "-C", str(grepo), "-c", "user.email=t@e", "-c", "user.name=t",
+                     "commit", "-q", "-m", "old"], capture_output=True, text=True)
+            (grepo / "z_new.py").write_text("new = 2\n")
+            _sp.run([_git, "-C", str(grepo), "add", "z_new.py"], capture_output=True, text=True)
+            _sp.run([_git, "-C", str(grepo), "-c", "user.email=t@e", "-c", "user.name=t",
+                     "commit", "-q", "-m", "new"], capture_output=True, text=True)
+        _recent = _ctx.recent_files(grepo) if _git else []
+        check("G1 recent files are read from git history",
+              (not _git) or _recent[:2] == ["z_new.py", "a_old.py"], str(_recent))
+        _gorder = [p for p, _ in _ctx.collect_files(grepo, recent=_recent)] if _git else []
+        check("G1 changed files are prioritised",
+              (not _git) or _gorder.index("z_new.py") < _gorder.index("a_old.py"), str(_gorder))
+        _plain = _pl.Path(_tf.mkdtemp())
+        (_plain / "a.py").write_text("x = 1\n")
+        (_plain / "b.py").write_text("y = 2\n")
+        check("G1 a non-git directory has no recent files",
+              _ctx.recent_files(_plain) == []
+              and [p for p, _ in _ctx.collect_files(_plain)] == ["a.py", "b.py"], "plain dir")
+        _sh.rmtree(repo, ignore_errors=True)
+        _sh.rmtree(grepo, ignore_errors=True)
+        _sh.rmtree(_plain, ignore_errors=True)
+
+        # G1 п.26 - input processors transform files before parsing (ADR-0028)
+        from backend import processors as _proc
+        _pdir = _pl.Path(_tf.mkdtemp())
+        _stub = _pdir / "render.py"
+        _stub.write_text("import sys\nprint('RENDERED:' + sys.stdin.read().strip())\n")
+        _spec = {"match": "templates/*.yaml", "command": f"{sys.executable} {_stub}",
+                 "timeout": 10, "on_error": "fail"}
+        _out, _rep = _proc.apply([("templates/deploy.yaml", "kind: {{ .Kind }}\n"),
+                                  ("values.yaml", "replicas: 1\n")], [_spec])
+        check("G1 a processor transforms a matching file before parsing",
+              dict(_out)["templates/deploy.yaml"].startswith("RENDERED:")
+              and dict(_out)["values.yaml"] == "replicas: 1\n"
+              and _rep.get("processed") == ["templates/deploy.yaml"], str(_out)[:160])
+        _failstub = _pdir / "fail.py"
+        _failstub.write_text("import sys\nsys.exit(3)\n")
+        _bad = {"match": "*.yaml", "command": f"{sys.executable} {_failstub}",
+                "timeout": 10, "on_error": "keep"}
+        _kept, _ = _proc.apply([("a.yaml", "keepme\n")], [_bad])
+        _skipped, _ = _proc.apply([("a.yaml", "keepme\n")], [{**_bad, "on_error": "skip"}])
+        _raised = False
+        try:
+            _proc.apply([("a.yaml", "x\n")], [{**_bad, "on_error": "fail"}])
+        except RuntimeError:
+            _raised = True
+        check("G1 a processor error obeys onError",
+              dict(_kept)["a.yaml"] == "keepme\n" and _skipped == [] and _raised,
+              f"kept={_kept} skipped={_skipped} raised={_raised}")
+        _sh.rmtree(_pdir, ignore_errors=True)
+
+        # G1 п.27 - a remote repo's own ignore files are not trusted by default (ADR-0029)
+        _trepo = _pl.Path(_tf.mkdtemp())
+        (_trepo / "hidden.py").write_text("secret = 1\n")
+        (_trepo / "shown.py").write_text("ok = 1\n")
+        (_trepo / ".gitignore").write_text("hidden.py\n")
+        _t_paths = [p for p, _ in _ctx.collect_files(_trepo, trust_ignore=True)]
+        _u_paths = [p for p, _ in _ctx.collect_files(_trepo, trust_ignore=False)]
+        check("G1 remote repo ignore files are not trusted by default",
+              "hidden.py" not in _t_paths and "hidden.py" in _u_paths, f"{_t_paths} / {_u_paths}")
+
+        from backend import runner as _run
+        _pin = _run._ignore_digest(_trepo)
+        _trust_ok = (_run._trust_ignore(False, {}, _trepo) == (True, "local")
+                     and _run._trust_ignore(True, {}, _trepo)[0] is False
+                     and _run._trust_ignore(True, {"trust_remote_ignore": True}, _trepo)[0] is True
+                     and _run._trust_ignore(True, {"trust_remote_ignore": True,
+                                                   "trusted_ignore_sha256": _pin}, _trepo)[0] is True
+                     and _run._trust_ignore(True, {"trust_remote_ignore": True,
+                                                   "trusted_ignore_sha256": "deadbeef"}, _trepo)[0] is False)
+        check("G1 a cloned repo trusts ignore files only when allowed", _trust_ok,
+              str(_run._trust_ignore(True, {"trust_remote_ignore": True}, _trepo)))
+        _sh.rmtree(_trepo, ignore_errors=True)
+
+    put_config({"context": {"token_budget": 1234}})
+    _, _cfg_tb = req("GET", "/api/config")
+    check("G1 the token budget is configurable",
+          _cfg_tb.get("context", {}).get("token_budget") == 1234,
+          str(_cfg_tb.get("context", {}).get("token_budget")))
+
+    # G1 п.24 - a configurable token budget warns, or fails the run when strict (ADR-0026)
+    put_config({"llm": {"mode": "mock"}, "agent": {"runner": "local"},
+                "context": {"compare_docs": False, "token_budget": 1, "token_budget_strict": False}})
+    _snap_b, _events_b = run_and_wait(REPO, "builtin")
+    _cmeta = (_snap_b.get("meta") or {}).get("context") or {}
+    _warned = any("token budget exceeded" in (e.get("text") or "") for e in _events_b)
+    check("G1 the token budget warns when exceeded",
+          _cmeta.get("over_budget") is True and (_cmeta.get("tokens") or 0) > 1 and _warned,
+          f"{_cmeta} warned={_warned}")
+
+    put_config({"llm": {"mode": "mock"}, "agent": {"runner": "local"},
+                "context": {"compare_docs": False, "token_budget": 1, "token_budget_strict": True}})
+    _snap_s, _ = run_and_wait(REPO, "builtin")
+    check("G1 a strict token budget fails the run",
+          _snap_s.get("status") == "error"
+          and "budget" in ((_snap_s.get("error") or "").lower()),
+          f"{_snap_s.get('status')} {_snap_s.get('error')}")
+    put_config({"context": {"token_budget": 0, "token_budget_strict": False}})
+
+    # G3 п.35 - guide recommends an aspect for a question (ADR-0038)
+    _guide_expect = {
+        "how does the API handle a request": "interface",
+        "what data is stored and where": "data",
+        "how is the deployment topology structured": "deployment",
+        "the order lifecycle state machine": "behavior",
+    }
+    _guide_bad = []
+    for _q, _exp in _guide_expect.items():
+        _st, _r = req("POST", "/api/guide", {"q": _q})
+        if _st != 200 or _r.get("aspect") != _exp:
+            _guide_bad.append((_q, _r.get("aspect"), _exp))
+    check("G3 guide: suggests an aspect for a question", not _guide_bad, str(_guide_bad))
+    _g1 = req("POST", "/api/guide", {"q": "how does the API handle a request"})[1]
+    _g2 = req("POST", "/api/guide", {"q": "how does the API handle a request"})[1]
+    check("G3 guide: is deterministic", _g1 == _g2, f"{_g1} != {_g2}")
+    check("G3 guide: names the diagram type and reason",
+          bool(_g1.get("diagram")) and _g1.get("reason") is not None, str(_g1)[:140])
+
+    # G3 п.36 - temporal delta between two model versions (ADR-0039)
+    _dv_before = {"nodes": [
+        {"id": "system://a", "type": "System", "name": "A", "parent": None},
+        {"id": "container://a/x", "type": "Container", "name": "X", "parent": "system://a"},
+        {"id": "container://a/old", "type": "Container", "name": "Old", "parent": "system://a"},
+    ], "edges": [{"source": "container://a/x", "target": "container://a/old", "type": "depends_on"}]}
+    _dv_after = {"nodes": [
+        {"id": "system://a", "type": "System", "name": "A2", "parent": None},
+        {"id": "container://a/x", "type": "Container", "name": "X", "parent": "container://a/y"},
+        {"id": "container://a/new", "type": "Container", "name": "New", "parent": "system://a"},
+    ], "edges": []}
+    _dst, _dd = req("POST", "/api/delta", {"before": _dv_before, "after": _dv_after})
+    _dsm = _dd.get("summary", {})
+    _moved_ids = {m.get("id") for m in _dd.get("moved", [])}
+    _changed_ids = {c.get("id") for c in _dd.get("changed", [])}
+    check("G3 delta: reports added/removed/changed/moved",
+          _dst == 200 and _dsm.get("added") == 1 and _dsm.get("removed") == 1
+          and "system://a" in _changed_ids and "container://a/x" in _moved_ids
+          and {a.get("id") for a in _dd.get("added", [])} == {"container://a/new"}
+          and {r.get("id") for r in _dd.get("removed", [])} == {"container://a/old"}
+          and _dsm.get("edges_removed") == 1, str(_dsm))
+    check("G3 delta: carries a receipt",
+          bool((_dd.get("receipt") or {}).get("before_sha256"))
+          and bool((_dd.get("receipt") or {}).get("after_sha256"))
+          and _dd["receipt"]["before_sha256"] != _dd["receipt"]["after_sha256"]
+          and _dd.get("verdict") == "changed", str(_dd.get("receipt")))
+    _dd2 = req("POST", "/api/delta", {"before": _dv_before, "after": _dv_after})[1]
+    check("G3 delta: is deterministic", _dd == _dd2, "delta differs between calls")
+
+    # G4 п.37 - MCP server over stdio (ADR-0040)
+    try:
+        import mcp_server as _mcp
+        _mcp_ok = True
+    except Exception as _exc:
+        _mcp_ok = False
+        print("G4 mcp unavailable:", _exc)
+    if _mcp_ok:
+        _init = _mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        check("G4 mcp: initialize reports protocol + server info",
+              bool(_init["result"]["protocolVersion"]) and _init["result"]["serverInfo"]["name"] == "archide"
+              and "tools" in _init["result"]["capabilities"], str(_init)[:160])
+        _tl = _mcp.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        _names = {t["name"] for t in _tl["result"]["tools"]}
+        check("G4 mcp: tools/list exposes the archide tools",
+              {"archide.list_models", "archide.validate", "archide.review",
+               "archide.coverage", "archide.guide", "archide.delta"} <= _names, str(sorted(_names)))
+        req("PUT", "/api/models/mcpmodel", {"graph": {"nodes": [
+            {"id": "sys://m", "type": "System", "name": "M", "parent": None, "evidence": ["a"]},
+        ], "edges": []}})
+        _call = _mcp.handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                             "params": {"name": "archide.validate", "arguments": {"name": "mcpmodel"}}})
+        _payload = json.loads(_call["result"]["content"][0]["text"])
+        check("G4 mcp: tools/call validate returns a result",
+              _call.get("id") == 3 and "ok" in _payload, str(_payload)[:160])
+        _bad = _mcp.handle({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                            "params": {"name": "archide.nope", "arguments": {}}})
+        check("G4 mcp: an unknown tool is an error",
+              _bad["result"].get("isError") is True, str(_bad)[:160])
+
+    # G4 п.38 - Agent Skill / llms.txt (ADR-0041)
+    _g4_root = pathlib.Path(POC).parent
+    _llms = _g4_root / "llms.txt"
+    _skill = _g4_root / "skills" / "archide" / "SKILL.md"
+    _llms_txt = _llms.read_text(encoding="utf-8") if _llms.is_file() else ""
+    check("G4 llms.txt exists and maps the entrypoints",
+          bool(_llms_txt) and _llms_txt.lstrip().startswith("#")
+          and "mcp_server.py" in _llms_txt and "/api/" in _llms_txt, _llms_txt[:120])
+    _skill_txt = _skill.read_text(encoding="utf-8") if _skill.is_file() else ""
+    _skill_fm = _skill_txt.split("---")[1] if _skill_txt.startswith("---") and _skill_txt.count("---") >= 2 else ""
+    check("G4 the archide skill has valid frontmatter",
+          "name:" in _skill_fm and "description:" in _skill_fm, _skill_txt[:120])
+    check("G4 the skill documents the MCP tools",
+          all(t in _skill_txt for t in ("archide.validate", "archide.guide", "archide.delta")),
+          "tools missing from SKILL.md")
+
+    # G4 п.39 - CI drift guard (ADR-0042)
+    import subprocess as _sub39
+    import tempfile as _tf39
+    import shutil as _sh39
+    _cdir = pathlib.Path(_tf39.mkdtemp())
+    _target = {"nodes": [
+        {"id": "system://s", "type": "System", "name": "S", "parent": None, "evidence": ["e"]},
+        {"id": "container://s/a", "type": "Container", "name": "A", "parent": "system://s", "evidence": ["e"]},
+    ], "edges": []}
+    _miss = {"nodes": [
+        {"id": "system://s", "type": "System", "name": "S", "parent": None, "evidence": ["e"]},
+    ], "edges": []}
+    (_cdir / "target.json").write_text(json.dumps(_target), encoding="utf-8")
+    (_cdir / "match.json").write_text(json.dumps(_target), encoding="utf-8")
+    (_cdir / "miss.json").write_text(json.dumps(_miss), encoding="utf-8")
+    _script = pathlib.Path(POC) / "ci_drift.py"
+    _r0 = _sub39.run([sys.executable, str(_script), "--target", str(_cdir / "target.json"),
+                      "--result", str(_cdir / "match.json"), "--fail-on-drift"],
+                     capture_output=True, text=True)
+    check("G4 ci: exit 0 when the result matches the target",
+          _r0.returncode == 0, (_r0.stdout + _r0.stderr)[:140])
+    _r1 = _sub39.run([sys.executable, str(_script), "--target", str(_cdir / "target.json"),
+                      "--result", str(_cdir / "miss.json"), "--fail-on-drift"],
+                     capture_output=True, text=True)
+    check("G4 ci: fail-on-drift fails when elements are missing",
+          _r1.returncode == 1, (_r1.stdout + _r1.stderr)[:140])
+    _action = pathlib.Path(POC).parent / ".github" / "actions" / "archide-drift" / "action.yml"
+    _atxt = _action.read_text(encoding="utf-8") if _action.is_file() else ""
+    check("G4 the drift action is a composite action",
+          "composite" in _atxt and "target" in _atxt and "result" in _atxt and "fail-on-drift" in _atxt,
+          _atxt[:140])
+    _sh39.rmtree(_cdir, ignore_errors=True)
+
+    # G5 п.40 - property-based invariants of the core (ADR-0043)
+    import random as _rnd40
+    from backend import model_store as _ms40
+    from backend import slice as _sl40
+    from backend.graph_schema import validate_graph as _vg40
+    _r40 = _rnd40.Random(20261227)
+
+    def _rand_graph():
+        types = ["System", "Container", "Component", "DataStore", "Interface"]
+        nodes = []
+        count = _r40.randint(1, 8)
+        for i in range(count):
+            nodes.append({"id": f"graph://g/{i}", "type": _r40.choice(types), "name": f"N{i}",
+                          "parent": None if i == 0 else nodes[_r40.randrange(i)]["id"],
+                          "evidence": ["f"]})
+        edges = [{"source": nodes[_r40.randrange(count)]["id"],
+                  "target": nodes[_r40.randrange(count)]["id"],
+                  "type": _r40.choice(["depends_on", "calls", "contains"])}
+                 for _ in range(_r40.randint(0, count))]
+        return {"nodes": nodes, "edges": edges}
+
+    _graphs40 = [_rand_graph() for _ in range(25)]
+    check("G5 props: normalize is idempotent",
+          all(_ms40.normalize(_ms40.normalize(g)) == _ms40.normalize(g) for g in _graphs40),
+          "normalize not idempotent")
+    check("G5 props: model hash is stable under key order",
+          all(_ms40.model_hash(g) == _ms40.model_hash(dict(reversed(list(_ms40.normalize(g).items()))))
+              for g in _graphs40),
+          "hash changed with key order")
+    _subset40 = True
+    for _g in _graphs40:
+        _ng = _ms40.normalize(_g)
+        if not _ng["nodes"]:
+            continue
+        _ids = {n["id"] for n in _ng["nodes"]}
+        try:
+            _sl = _sl40.slice_graph(_ng, _ng["nodes"][0]["id"], depth=2, direction="both")
+        except Exception:  # noqa: BLE001 - a slice must never raise on a normalized graph
+            _sl = {"nodes": []}
+        if not {n["id"] for n in _sl.get("nodes", [])} <= _ids:
+            _subset40 = False
+            break
+    check("G5 props: a slice never adds elements", _subset40, "slice introduced new nodes")
+    check("G5 props: validation of random graphs is total",
+          all(isinstance(_vg40(g), dict) and "ok" in _vg40(g) for g in _graphs40),
+          "validation crashed or lacked ok")
+
+    # G5 п.41 - reconstruction benchmarks (ADR-0044)
+    _bdir = pathlib.Path(_tf39.mkdtemp())
+    _bref = {"nodes": [
+        {"id": "system://b", "type": "System", "name": "B", "parent": None, "evidence": ["f/b"]},
+        {"id": "container://b/a", "type": "Container", "name": "A", "parent": "system://b", "evidence": ["f/a"]},
+        {"id": "container://b/c", "type": "Container", "name": "C", "parent": "system://b", "evidence": ["f/c"]},
+    ], "edges": [{"source": "container://b/a", "target": "container://b/c", "type": "depends_on"}]}
+    _bpart = {"nodes": _bref["nodes"][:2], "edges": []}
+    for _bn, _bdata, _bmeta in (("identical", _bref, {"tokens": 100, "seconds": 1.5}),
+                                ("partial", _bpart, {"tokens": 50, "seconds": 0.5})):
+        _bd = _bdir / _bn
+        _bd.mkdir()
+        (_bd / "reference.json").write_text(json.dumps(_bref), encoding="utf-8")
+        (_bd / "result.json").write_text(json.dumps(_bdata), encoding="utf-8")
+        (_bd / "meta.json").write_text(json.dumps(_bmeta), encoding="utf-8")
+    _bscript = pathlib.Path(POC) / "benchmarks.py"
+    _rb = _sub39.run([sys.executable, str(_bscript), "--cases", str(_bdir),
+                      "--json", str(_bdir / "rep.json")], capture_output=True, text=True)
+    _brep = json.loads((_bdir / "rep.json").read_text(encoding="utf-8")) if (_bdir / "rep.json").is_file() else {}
+    _bby = {c["case"]: c for c in _brep.get("cases", [])}
+    check("G5 bench: computes fidelity and coverage",
+          _rb.returncode == 0 and _bby.get("identical", {}).get("node_coverage") == 1.0
+          and _bby.get("identical", {}).get("f1") == 1.0
+          and _bby.get("partial", {}).get("node_coverage", 1) < 1.0
+          and 0 <= _bby.get("partial", {}).get("f1", 0) <= 1,
+          (_rb.stdout + _rb.stderr)[:160])
+    check("G5 bench: passes through time and tokens",
+          _bby.get("identical", {}).get("tokens") == 100
+          and _bby.get("identical", {}).get("seconds") == 1.5
+          and _bby.get("partial", {}).get("tokens") == 50, json.dumps(_bby.get("identical", {}))[:160])
+    _bagg = _brep.get("aggregate", {})
+    check("G5 bench: aggregates across cases",
+          _bagg.get("cases") == 2 and _bagg.get("mean_node_coverage") is not None
+          and _bagg.get("total_tokens") == 150, json.dumps(_bagg)[:160])
+    _sh39.rmtree(_bdir, ignore_errors=True)
+
+    # G5 п.42 - lint rules and limits (ADR-0045)
+    from backend import lint as _lint42
+    _ldir = pathlib.Path(_tf39.mkdtemp())
+    (_ldir / "clean.py").write_text("x = 1\n", encoding="utf-8")
+    (_ldir / "secret.py").write_text("token = " + chr(34) + "ghp_" + "a" * 36 + chr(34) + "\n",
+                                     encoding="utf-8")
+    (_ldir / "big.py").write_text("a" * 200 + "\n", encoding="utf-8")
+    (_ldir / "long.py").write_text("\n".join(f"x{i} = 1" for i in range(50)) + "\n", encoding="utf-8")
+    _l_clean = _lint42.lint_files([str(_ldir / "clean.py")])
+    _l_secret = _lint42.lint_files([str(_ldir / "secret.py")])
+    _l_all = _lint42.lint_files([str(_ldir)], max_bytes=100, max_lines=10)
+    check("G5 lint: flags a file with a secret",
+          any(i["code"] == "lint.secret" for i in _l_secret["issues"]), json.dumps(_l_secret["summary"]))
+    check("G5 lint: flags an oversized and an over-long file",
+          {i["code"] for i in _l_all["issues"]} >= {"lint.file_too_large", "lint.file_too_long"},
+          json.dumps(_l_all["summary"]))
+    check("G5 lint: a clean file has no issues", _l_clean["issues"] == [],
+          json.dumps(_l_clean["summary"]))
+    _lscript = pathlib.Path(POC) / "lint.py"
+    _lr = _sub39.run([sys.executable, str(_lscript), str(_ldir / "secret.py")],
+                     capture_output=True, text=True)
+    check("G5 lint: the CLI gates on issues", _lr.returncode == 1, (_lr.stdout + _lr.stderr)[:140])
+    _sh39.rmtree(_ldir, ignore_errors=True)
+
+    # G2 п.28 - atomic model delivery + sha256 receipt (ADR-0030)
+    try:
+        from backend import model_store as _ms
+        _ms_ok = True
+    except Exception as _exc:
+        _ms_ok = False
+        print("G2 model_store unavailable:", _exc)
+    if _ms_ok:
+        import hashlib as _hl
+        _md = pathlib.Path(tempfile.mkdtemp())
+        _ms.save_model({"nodes": [{"id": "a", "type": "System", "name": "A"}], "edges": []}, _md, "model")
+        _mf = _md / "model.json"
+        _rc = _md / "model.json.sha256"
+        _fs = _hl.sha256(_mf.read_bytes()).hexdigest()
+        check("G2 a model write leaves a sha256 receipt",
+              _rc.is_file() and _rc.read_text().strip() == _fs
+              and _ms.read_receipt(_md, "model") == _fs, str(_rc))
+        _before = _mf.read_text()
+        _orig_replace = os.replace
+
+        def _boom(*_a, **_k):
+            raise OSError("disk full")
+
+        os.replace = _boom
+        try:
+            _raised_b = False
+            try:
+                _ms.save_model({"nodes": [{"id": "b", "type": "System", "name": "B"}], "edges": []},
+                               _md, "model")
+            except OSError:
+                _raised_b = True
+        finally:
+            os.replace = _orig_replace
+        _leftover = sorted(p.name for p in _md.iterdir()
+                           if p.name not in ("model.json", "model.json.sha256"))
+        check("G2 a failed write does not corrupt the model",
+              _raised_b and _mf.read_text() == _before and not _leftover,
+              f"raised={_raised_b} leftover={_leftover}")
+        shutil.rmtree(_md, ignore_errors=True)
+
+    # G2 п.29 - machine-readable diagnostics with stable rule codes (ADR-0031)
+    try:
+        from backend import diagnostics as _diag
+        _diag_ok = True
+    except Exception as _exc:
+        _diag_ok = False
+        print("G2 diagnostics unavailable:", _exc)
+    if _diag_ok:
+        req("POST", "/api/docs", {"user": "g2diag", "name": "d.md", "kind": "md",
+                                  "content": "- REQ-99: the system shall be observable\n"})
+        req("PUT", "/api/models/g2diag", {"graph": {"nodes": [
+            {"id": "sys://g2diag", "type": "System", "name": "G2", "parent": None, "evidence": ["a"]},
+        ], "edges": []}})
+        st, rv = req("POST", "/api/models/g2diag/review", {"user": "g2diag"})
+        _dg = rv.get("diagnostics") or []
+        _codes = {d.get("code") for d in _dg}
+        check("G2 diagnostics carry stable rule codes",
+              st == 200 and _dg and _codes <= _diag.RULE_CODES and "doc_gap" in _codes
+              and all({"severity", "subject", "supported_fixes"} <= set(d) for d in _dg),
+              str(_dg)[:200])
+        st, r_acc = req("POST", "/api/models/acc/acceptance", {"result": delivered})
+        check("G2 acceptance diagnostics carry diff codes",
+              st == 200
+              and "diff_missing_node" in {d.get("code") for d in (r_acc.get("diagnostics") or [])},
+              str(r_acc.get("diagnostics"))[:160])
+        _fed = _diag.federate(
+            review={"issues": [{"kind": "missing_evidence", "node": "n1"}], "proposals": []},
+            validation={"errors": ["boom"], "warnings": ["hmm"]},
+            diff={"missing": [{"id": "m1", "type": "Component", "in_scope": True}],
+                  "extra": [{"id": "e1"}], "requirements": {"uncovered": ["REQ-9"]}})
+        _fcodes = {d["code"] for d in _fed}
+        check("G2 diagnostics federate review, validation and diff",
+              {"missing_evidence", "validation_error", "validation_warning",
+               "diff_missing_node", "diff_extra_node", "diff_requirement_uncovered"} <= _fcodes,
+              str(sorted(_fcodes)))
+
+    # G2 п.31 - the layout IR keeps authored positions and routes (ADR-0033)
+    req("PUT", "/api/models/g2layout", {"graph": {"nodes": [
+        {"id": "sys://g2l", "type": "System", "name": "L", "parent": None, "evidence": ["a"]},
+    ], "edges": []}})
+    st, _ = req("PUT", "/api/models/g2layout/layout", {
+        "mode": "manual", "layout": "c4",
+        "positions": {"sys://g2l": {"x": 123, "y": 45}},
+        "routes": {"sys://g2l|sys://g2l": {"x": 10, "y": 20}}})
+    _, _got = req("GET", "/api/models/g2layout/layout")
+    check("G2 the layout store keeps authored routes",
+          st == 200
+          and _got.get("positions", {}).get("sys://g2l") == {"x": 123.0, "y": 45.0}
+          and _got.get("routes", {}).get("sys://g2l|sys://g2l") == {"x": 10.0, "y": 20.0},
+          str(_got)[:200])
+    _st_bad, _ = req("PUT", "/api/models/g2layout/layout",
+                     {"mode": "manual", "routes": {"bad": {"x": "no"}}})
+    check("G2 malformed routes are rejected", _st_bad == 400, str(_st_bad))
 
     # restore a sane config
     put_config({"llm": {"mode": "mock"}, "agent": {"runner": "local"}, "context": {"compare_docs": False}})

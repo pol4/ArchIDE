@@ -234,10 +234,7 @@ def verify_grounding(answer: str, chunks: list[dict]) -> dict:
     return {"claims": claims, "supported": supported, "unsupported": unsupported, "grounded": not unsupported}
 
 
-def extract_requirements(cfg: dict, user: str, doc_id: str) -> dict | None:
-    record = load_doc(user, doc_id)
-    if record is None:
-        return None
+def _requirements_from_record(record: dict, doc_id: str) -> list[dict]:
     out = []
     counter = 0
     for line in (record.get("content") or "").splitlines():
@@ -253,4 +250,31 @@ def extract_requirements(cfg: dict, user: str, doc_id: str) -> dict | None:
             "id": f"req://{doc_id}/{rid}", "type": "Requirement", "name": rid,
             "description": match.group(2).strip(), "evidence": [record.get("name")],
         })
-    return {"requirements": out}
+    return out
+
+
+def extract_requirements(cfg: dict, user: str, doc_id: str) -> dict | None:
+    record = load_doc(user, doc_id)
+    if record is None:
+        return None
+    return {"requirements": _requirements_from_record(record, doc_id)}
+
+
+def corpus(user: str) -> dict:
+    """The user's documentation corpus for model grounding (C11).
+
+    A flat view over every document of the user: all ``chunks`` (text + marker) and the
+    ``requirements`` extracted from them, shaped so the reviewer can ground a model on the
+    documents without touching storage itself.
+    """
+    chunks: list[dict] = []
+    requirements: list[dict] = []
+    for meta in list_docs(user):
+        record = load_doc(user, meta["id"])
+        if not record:
+            continue
+        for chunk in record.get("chunks") or []:
+            chunks.append({"doc": record["id"], "chunk": chunk.get("index"),
+                           "text": chunk.get("text"), "marker": chunk.get("marker")})
+        requirements.extend(_requirements_from_record(record, record["id"]))
+    return {"chunks": chunks, "requirements": requirements}

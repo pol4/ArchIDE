@@ -1655,6 +1655,13 @@ async function runArchitectPanel(browser) {
   out = await page.$eval('#arch-out', (el) => el.textContent);
   check('Ф8 the panel diffs a delivered model against the target',
     /"verdict"/.test(out) && /"missing"/.test(out), out.slice(0, 200));
+
+  // D12: the consolidated acceptance (graph diff + conformance + coverage) in one action
+  await page.click('#arch-accept');
+  await sleep(700);
+  out = await page.$eval('#arch-out', (el) => el.textContent);
+  check('D12 the panel runs the consolidated acceptance (цель ↔ результат)',
+    /"verdict"/.test(out) && /"conformance"/.test(out) && /"coverage"/.test(out), out.slice(0, 220));
   await page.close();
 }
 
@@ -2850,8 +2857,8 @@ async function runC4Notation(browser) {
   });
   // в C4-виде показываются структурные элементы (люди относятся к аспекту
   // доступа и проверяются в своей подзакладке)
-  const expectFill = { system: '#1168BD', container: '#438DD5',
-                       external: '#999999', component: '#85BBF0' };
+  const expectFill = { system: '#2563EB', container: '#0EA5E9',
+                       external: '#64748B', component: '#9CD0FF' };
   const wrong = Object.entries(expectFill).filter(([k, v]) => (palette[k] || {}).fill !== v);
   check('C4: элементы окрашены по стандартной палитре',
     wrong.length === 0, JSON.stringify({ palette, wrong }));
@@ -4330,7 +4337,7 @@ async function runPaletteSource(browser) {
     };
   });
   check('R16.2 the kind→colour palette is a single shared source',
-    pal.exposed === '#1168BD' && pal.container === '#438DD5', JSON.stringify(pal));
+    pal.exposed === '#2563EB' && pal.container === '#0EA5E9', JSON.stringify(pal));
   check('R16.2 the Mermaid classDefs derive from the shared palette', pal.mermaidUsesSystem, JSON.stringify(pal));
   await page.close();
 }
@@ -4396,6 +4403,501 @@ async function runLive(browser) {
   await page.close();
 }
 
+async function runReviewDocs(browser) {
+  // C11: the reviewer is grounded in the project's documents; the panel surfaces the gap
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  await fetch(`${BASE}/api/docs`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ user: 'default', name: 'c11-reqs.md', kind: 'md',
+      content: '- REQ-42: the reviewer shall surface documentation gaps\n' }) });
+  await fetch(`${BASE}/api/models/c11ui`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ graph: { nodes: [
+      { id: 'sys://c11ui', type: 'System', name: 'c11ui', parent: null, evidence: ['a'] },
+    ], edges: [] } }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1680, height: 1000 });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'c11ui');
+  await sleep(400);
+  await page.click('#btab-validation');
+  await sleep(350);
+  await page.click('#val-agent');
+  await page.waitForFunction(() => /doc_gap/.test((document.getElementById('val-summary') || {}).textContent || ''), { timeout: 15000 }).catch(() => {});
+  const reviewed = await page.$eval('#val-summary', (el) => el.textContent);
+  check('C11 the validation panel surfaces the documentation gap',
+    /doc_gap/.test(reviewed) && /issue\(s\)/.test(reviewed), reviewed.slice(0, 200));
+  await page.close();
+}
+
+// G2 (ADR-0032): layout-quality gates measure the rendered SVG geometry and report
+// readability violations with stable codes.
+async function runLayoutGates(browser) {
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1400, height: 900 });
+  await page.goto(`${BASE}/?demo=1&renderer=svg`, { waitUntil: 'load' });
+  await sleep(700);
+
+  const hasHook = await page.evaluate(() => typeof window.__archideLayoutAudit === 'function');
+  check('G2 the layout audit is exposed to the page', hasHook, String(hasHook));
+
+  const cleanAudit = await page.evaluate(() => {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('width', '220'); svg.setAttribute('height', '220'); svg.setAttribute('viewBox', '0 0 220 220');
+    const host = document.createElement('div'); host.style.cssText = 'position:absolute;left:0;top:0;';
+    host.appendChild(svg); document.body.appendChild(host);
+    const node = (x, y) => {
+      const g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'node'); g.setAttribute('transform', `translate(${x},${y})`);
+      const r = document.createElementNS(NS, 'rect'); r.setAttribute('width', '60'); r.setAttribute('height', '30'); r.setAttribute('fill', '#eee');
+      g.appendChild(r);
+      const t = document.createElementNS(NS, 'text'); t.setAttribute('font-size', '14'); t.textContent = 'N'; g.appendChild(t);
+      return g;
+    };
+    svg.appendChild(node(10, 10)); svg.appendChild(node(140, 170));
+    const link = document.createElementNS(NS, 'path'); link.setAttribute('class', 'flowchart-link');
+    link.setAttribute('d', 'M70,25 L140,180'); link.setAttribute('fill', 'none'); link.setAttribute('stroke', '#000');
+    svg.appendChild(link);
+    const out = window.__archideLayoutAudit(svg);
+    document.body.removeChild(host);
+    return out;
+  });
+  check('G2 layout gates pass on a clean diagram', cleanAudit && cleanAudit.ok === true,
+    JSON.stringify(cleanAudit).slice(0, 180));
+
+  const crossAudit = await page.evaluate(() => {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('width', '220'); svg.setAttribute('height', '220'); svg.setAttribute('viewBox', '0 0 220 220');
+    const host = document.createElement('div'); host.style.cssText = 'position:absolute;left:0;top:0;';
+    host.appendChild(svg); document.body.appendChild(host);
+    const line = (d) => {
+      const p = document.createElementNS(NS, 'path'); p.setAttribute('class', 'flowchart-link');
+      p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', '#000'); return p;
+    };
+    svg.appendChild(line('M20,20 L200,200'));
+    svg.appendChild(line('M20,200 L200,20'));
+    const out = window.__archideLayoutAudit(svg);
+    document.body.removeChild(host);
+    return out;
+  });
+  check('G2 layout gates reject a crossing diagram',
+    crossAudit && crossAudit.ok === false && crossAudit.issues.some((i) => i.code === 'layout.edge_crossing'),
+    JSON.stringify(crossAudit).slice(0, 220));
+
+  const overlapAudit = await page.evaluate(() => {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('width', '220'); svg.setAttribute('height', '220'); svg.setAttribute('viewBox', '0 0 220 220');
+    const host = document.createElement('div'); host.style.cssText = 'position:absolute;left:0;top:0;';
+    host.appendChild(svg); document.body.appendChild(host);
+    const node = (x, y) => {
+      const g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'node'); g.setAttribute('transform', `translate(${x},${y})`);
+      const r = document.createElementNS(NS, 'rect'); r.setAttribute('width', '80'); r.setAttribute('height', '50'); r.setAttribute('fill', '#eee');
+      g.appendChild(r); return g;
+    };
+    svg.appendChild(node(40, 40)); svg.appendChild(node(70, 60));
+    const out = window.__archideLayoutAudit(svg);
+    document.body.removeChild(host);
+    return out;
+  });
+  check('G2 layout gates reject overlapping nodes',
+    overlapAudit && overlapAudit.issues.some((i) => i.code === 'layout.node_overlap'),
+    JSON.stringify(overlapAudit).slice(0, 220));
+
+  const live = await page.evaluate(() => {
+    const out = window.__archideLayoutAudit();
+    return { ok: !!out && Array.isArray(out.issues), issues: out ? out.issues.length : -1,
+             counts: out ? out.counts : null };
+  });
+  check('G2 the layout audit runs on the live C4 diagram',
+    live.ok && live.issues >= 0, JSON.stringify(live));
+  await page.close();
+}
+
+// G2 (ADR-0033): authored positions and routes persist and drive the projection.
+async function runLayoutIR(browser) {
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const nodes = [
+    { id: 'sys://lir', type: 'System', name: 'LIR', parent: null, evidence: ['a'] },
+    { id: 'container://lir/a', type: 'Container', name: 'A', parent: 'sys://lir', evidence: ['a'] },
+    { id: 'container://lir/b', type: 'Container', name: 'B', parent: 'sys://lir', evidence: ['a'] },
+  ];
+  const edges = [{ source: 'container://lir/a', target: 'container://lir/b', type: 'depends_on' }];
+  await fetch(`${BASE}/api/models/layoutir`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: { nodes, edges } }) });
+  await fetch(`${BASE}/api/models/layoutir/layout`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+      mode: 'manual', layout: 'c4',
+      positions: { 'container://lir/a': { x: 300, y: 120 }, 'container://lir/b': { x: 700, y: 120 },
+                   'sys://lir': { x: 300, y: 30 } },
+      routes: { 'container://lir/a|container://lir/b': { x: 500, y: 320 } },
+    }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1600, height: 1000 });
+  const ready = () => page.waitForFunction(
+    () => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  const snap = () => page.evaluate(() => {
+    const g = document.querySelector('g[data-node-id="container://lir/a"]');
+    const m = /translate\(([-\d.]+)[,\s]+([-\d.]+)\)/.exec(g ? (g.getAttribute('transform') || '') : '');
+    return { x: m ? Number(m[1]) : null, y: m ? Number(m[2]) : null,
+             edges: [...document.querySelectorAll('path.edge-line')].map((p) => p.getAttribute('d') || '') };
+  });
+
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
+  await ready();
+  await openSidebar(page);
+  await loadModel(page, 'layoutir');
+  await page.waitForFunction(() => !!document.querySelector('g[data-node-id="container://lir/a"]'),
+    { timeout: 15000 }).catch(() => {});
+  await sleep(300);
+
+  const first = await snap();
+  check('G2 authored positions drive the projection', first.x === 300 && first.y === 120,
+    JSON.stringify(first).slice(0, 160));
+  check('G2 an authored route is drawn as the edge control point',
+    first.edges.some((d) => d.includes('Q500,320')), JSON.stringify(first.edges).slice(0, 200));
+
+  await page.reload({ waitUntil: 'load' });
+  await ready();
+  await openSidebar(page);
+  await loadModel(page, 'layoutir');
+  await page.waitForFunction(() => !!document.querySelector('g[data-node-id="container://lir/a"]'),
+    { timeout: 15000 }).catch(() => {});
+  await sleep(300);
+  const second = await snap();
+  check('G2 authored positions survive a page reload', second.x === 300 && second.y === 120,
+    JSON.stringify(second).slice(0, 160));
+  await page.close();
+}
+
+// G3 (ADR-0034): deep links share a concrete view via the URL fragment.
+async function runDeepLinks(browser) {
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1500, height: 950 });
+  const open = async (hash) => {
+    await page.goto(`${BASE}/?demo=1&renderer=svg${hash}`, { waitUntil: 'load' });
+    await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1',
+      { timeout: 20000 }).catch(() => {});
+    await sleep(700);
+  };
+  const view = () => page.evaluate(() => window.__archideView());
+
+  await open('#level=1');
+  let v = await view();
+  check('G3 a #level deep link opens that C4 level', v.level === 1, JSON.stringify(v).slice(0, 120));
+
+  await open('#focus=container://app/backend');
+  v = await view();
+  check('G3 a #focus deep link scopes the diagram to the node',
+    v.focus === 'container://app/backend' && v.visible.includes('container://app/backend')
+    && v.visible.length >= 2 && v.visible.length < v.total,
+    JSON.stringify({ focus: v.focus, vis: v.visible.length, total: v.total }).slice(0, 160));
+
+  await open('#reach=component://app/backend-runner.py');
+  v = await view();
+  check('G3 a #reach deep link shows the reachable set',
+    v.deep && v.deep.mode === 'reach' && v.deep.ids.includes('component://app/backend-runner.py')
+    && v.visible.length > 0 && v.visible.length < v.total
+    && v.visible.every((id) => v.deep.ids.includes(id)),
+    JSON.stringify({ ids: v.deep && v.deep.ids.length, vis: v.visible.length, total: v.total }).slice(0, 160));
+
+  await open('#route=component://app/backend-runner.py~component://app/backend-gateway.py');
+  v = await view();
+  check('G3 a #route deep link shows the path between two nodes',
+    v.deep && v.deep.mode === 'route' && v.visible.includes('component://app/backend-runner.py')
+    && v.visible.includes('component://app/backend-gateway.py'),
+    JSON.stringify({ mode: v.deep && v.deep.mode, vis: v.visible.length }).slice(0, 160));
+
+  await open('');
+  await page.evaluate(() => {
+    const sel = document.getElementById('level-jump');
+    sel.value = '1';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await sleep(300);
+  const hash = await page.evaluate(() => location.hash);
+  check('G3 the view state is written back to the URL', /level=1/.test(hash), hash);
+  await page.close();
+}
+
+// V1 (ADR-0035): Archify-style themed diagrams — presets, palette, chevron heads.
+async function runDiagramTheme(browser) {
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const nodes = [
+    { id: 'sys://dg', type: 'System', name: 'DG', parent: null, evidence: ['a'] },
+    { id: 'container://dg/a', type: 'Container', name: 'A', parent: 'sys://dg', evidence: ['a'] },
+    { id: 'container://dg/b', type: 'Container', name: 'B', parent: 'sys://dg', evidence: ['a'] },
+  ];
+  const edges = [{ source: 'container://dg/a', target: 'container://dg/b', type: 'depends_on' }];
+  await fetch(`${BASE}/api/models/dgtheme`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: { nodes, edges } }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1500, height: 950 });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'dgtheme');
+  await page.$eval('#lvl-down', (el) => { el.value = '4'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.waitForFunction(() => document.querySelectorAll('#canvas rect.node-box').length >= 2, { timeout: 15000 }).catch(() => {});
+  await sleep(400);
+
+  const style0 = await page.evaluate(() => window.__archideDiagramStyle());
+  check('V1 the diagram exposes its visual style',
+    style0 && style0.theme === 'dark' && style0.preset === 'classic'
+      && String(style0.edge).toLowerCase() === '#94a3b8', JSON.stringify(style0));
+
+  const fills = await page.evaluate(() => ({
+    sys: window.__archidePalette('system').fill.toUpperCase(),
+    comp: window.__archidePalette('component').fill.toUpperCase(),
+    rendered: (() => { const r = document.querySelector('#canvas rect.node-box'); return r ? (r.getAttribute('fill') || '').toUpperCase() : ''; })(),
+  }));
+  check('V1 node kinds are colour-coded',
+    fills.sys === '#2563EB' && fills.comp === '#9CD0FF' && fills.sys !== fills.comp && !!fills.rendered,
+    JSON.stringify(fills));
+
+  const shadow = await page.evaluate(() => {
+    const r = document.querySelector('#canvas rect.node-box');
+    return { filter: r ? (r.getAttribute('filter') || '') : '',
+             hasDef: !!document.querySelector('#canvas filter#card-shadow') };
+  });
+  check('V1 node cards carry a drop shadow',
+    shadow.hasDef && /card-shadow/.test(shadow.filter), JSON.stringify(shadow));
+
+  const chevron = await page.evaluate(() => {
+    const p = document.querySelector('marker#arrow path.arrow-head');
+    return { present: !!p, fill: p ? (p.getAttribute('fill') || '') : '', stroke: p ? (p.getAttribute('stroke') || '') : '' };
+  });
+  const pill = await page.evaluate(() => document.querySelectorAll('#canvas rect.edge-label-pill').length);
+  check('V1 edges use an open chevron head and a label pill',
+    chevron.present && chevron.fill === 'none' && chevron.stroke && pill >= 1,
+    JSON.stringify({ chevron, pill }));
+
+  const bgDark = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--dg-bg').trim());
+  await page.evaluate(() => window.__archideSetTheme('light'));
+  await sleep(300);
+  const bgLight = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--dg-bg').trim());
+  const themeAttr = await page.evaluate(() => document.documentElement.dataset.theme);
+  check('V1 the theme toggle changes the diagram field',
+    !!bgDark && !!bgLight && bgDark !== bgLight && themeAttr === 'light',
+    JSON.stringify({ bgDark, bgLight, themeAttr }));
+
+  await page.evaluate(() => window.__archideSetTheme('dark'));
+  await page.evaluate(() => window.__archideSetPreset('sketch'));
+  await sleep(300);
+  const sketch = await page.evaluate(() => ({
+    fill: window.__archidePalette('system').fill.toUpperCase(), style: window.__archideDiagramStyle(),
+  }));
+  check('V1 a visual preset changes the palette',
+    sketch.fill === '#8CE99A' && sketch.style.preset === 'sketch' && sketch.style.radius === 12,
+    JSON.stringify(sketch));
+
+  await page.evaluate(() => window.__archideSetTheme('dark'));
+  await page.evaluate(() => document.getElementById('btn-theme').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  await sleep(200);
+  const clicked = await page.evaluate(() => document.documentElement.dataset.theme);
+  check('V1 the theme button is wired', clicked === 'light', String(clicked));
+
+  await page.close();
+}
+
+// G3 п.33 (ADR-0036): export the diagram to SVG/PNG/WebP and a 1200x630 share card.
+async function runExport(browser) {
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const nodes = [
+    { id: 'sys://ex', type: 'System', name: 'EX', parent: null, evidence: ['a'] },
+    { id: 'container://ex/a', type: 'Container', name: 'A', parent: 'sys://ex', evidence: ['a'] },
+    { id: 'container://ex/b', type: 'Container', name: 'B', parent: 'sys://ex', evidence: ['a'] },
+  ];
+  const edges = [{ source: 'container://ex/a', target: 'container://ex/b', type: 'depends_on' }];
+  await fetch(`${BASE}/api/models/dgexp`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: { nodes, edges } }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1500, height: 950 });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'dgexp');
+  await page.$eval('#lvl-down', (el) => { el.value = '4'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.waitForFunction(() => document.querySelectorAll('#canvas rect.node-box').length >= 2, { timeout: 15000 }).catch(() => {});
+  await sleep(400);
+
+  const svg = await page.evaluate(() => window.__archideExport('svg'));
+  check('G3 export: the diagram exports as SVG',
+    svg && svg.ok && /^<svg/.test(svg.svg) && svg.width > 0 && svg.height > 0,
+    JSON.stringify({ ok: svg && svg.ok, w: svg && svg.width, h: svg && svg.height }));
+
+  const png = await page.evaluate(() => window.__archideExport('png'));
+  check('G3 export: the diagram exports as PNG',
+    png && png.ok && /^data:image\/png/.test(png.dataUrl), String(png && png.dataUrl).slice(0, 30));
+
+  const webp = await page.evaluate(() => window.__archideExport('webp'));
+  check('G3 export: the diagram exports as WebP',
+    webp && webp.ok && /^data:image\/webp/.test(webp.dataUrl), String(webp && webp.dataUrl).slice(0, 30));
+
+  const card = await page.evaluate(() => window.__archideExport('share'));
+  check('G3 export: the share card is 1200x630',
+    card && card.ok && card.width === 1200 && card.height === 630 && /^data:image\/png/.test(card.dataUrl),
+    JSON.stringify({ w: card && card.width, h: card && card.height }));
+
+  const btns = await page.evaluate(() => ['export-svg', 'export-png', 'export-share']
+    .every((id) => !!document.getElementById(id)));
+  check('G3 export: the export buttons are present', btns, String(btns));
+
+  await page.close();
+}
+
+// G3 п.34 (ADR-0037): story/presentation mode over the diagram.
+async function runStory(browser) {
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const nodes = [
+    { id: 'sys://st', type: 'System', name: 'ST', parent: null, evidence: ['a'] },
+    { id: 'container://st/a', type: 'Container', name: 'A', parent: 'sys://st', evidence: ['a'] },
+    { id: 'container://st/b', type: 'Container', name: 'B', parent: 'sys://st', evidence: ['a'] },
+  ];
+  const edges = [{ source: 'container://st/a', target: 'container://st/b', type: 'depends_on' }];
+  await fetch(`${BASE}/api/models/dgstory`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: { nodes, edges } }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1500, height: 950 });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'dgstory');
+  await page.$eval('#lvl-down', (el) => { el.value = '4'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.waitForFunction(() => document.querySelectorAll('#canvas rect.node-box').length >= 2, { timeout: 15000 }).catch(() => {});
+  await sleep(400);
+
+  const s0 = await page.evaluate(() => { window.__archideStoryOpen(); return window.__archideStory(); });
+  check('G3 story: opens with an auto-generated tour', s0.open && s0.count >= 3 && s0.index === 0, JSON.stringify(s0));
+
+  const s1 = await page.evaluate(() => {
+    window.__archideStoryNext();
+    return { s: window.__archideStory(),
+             dots: document.querySelectorAll('#story-dots .story-dot').length,
+             barHidden: document.getElementById('story-bar').classList.contains('hidden') };
+  });
+  check('G3 story: next advances the step and caption',
+    s1.s.index === 1 && !!s1.s.caption && !s1.barHidden, JSON.stringify(s1.s));
+
+  const s2 = await page.evaluate(() => { window.__archideStoryPrev(); return window.__archideStory(); });
+  check('G3 story: prev goes back a step', s2.index === 0, JSON.stringify(s2));
+
+  const s3 = await page.evaluate(() => { window.__archideStoryClose(); return window.__archideStory(); });
+  check('G3 story: close leaves presentation', s3.open === false, JSON.stringify(s3));
+
+  const dots = await page.evaluate(() => {
+    window.__archideStoryOpen();
+    return { count: window.__archideStory().count, dots: document.querySelectorAll('#story-dots .story-dot').length };
+  });
+  check('G3 story: the timeline shows one dot per step', dots.dots === dots.count && dots.count >= 3, JSON.stringify(dots));
+
+  await page.close();
+}
+
+// G3 п.35 (ADR-0038): guide — recommend an aspect for a question and open it.
+async function runGuide(browser) {
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const nodes = [
+    { id: 'sys://gd', type: 'System', name: 'GD', parent: null, evidence: ['a'] },
+    { id: 'container://gd/a', type: 'Container', name: 'A', parent: 'sys://gd', evidence: ['a'] },
+  ];
+  await fetch(`${BASE}/api/models/dgguide`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: { nodes, edges: [] } }) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1500, height: 950 });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'dgguide');
+  await page.waitForFunction(() => document.querySelectorAll('#canvas rect.node-box').length >= 1, { timeout: 15000 }).catch(() => {});
+  await sleep(300);
+
+  const res = await page.evaluate(() => window.__archideGuide('how does the API handle a request'));
+  const after = await page.evaluate(() => window.__archideAspectView());
+  check('G3 guide: a recommendation opens an aspect view',
+    res && res.aspect === 'interface' && after.view === 'interface' && after.aspects.includes('interface'),
+    JSON.stringify({ res, after }));
+
+  const ui = await page.evaluate(() => !!document.getElementById('guide-input') && !!document.getElementById('guide-go'));
+  check('G3 guide: the guide control is present', ui, String(ui));
+
+  const hasCmd = await page.evaluate(async () => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+    await new Promise((r) => setTimeout(r, 200));
+    const txt = document.body.textContent || '';
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    return /Guide: suggest an aspect/.test(txt);
+  });
+  check('G3 guide: the command palette lists the guide command', hasCmd, String(hasCmd));
+
+  await page.close();
+}
+
+// G3 п.36 (ADR-0039): temporal delta between two model versions.
+async function runDelta(browser) {
+  await putConfig({ llm: { mode: 'mock' }, agent: { runner: 'local' }, context: { compare_docs: false } });
+  const mk = (name, extra) => ({ graph: { nodes: [
+    { id: 'system://d', type: 'System', name: name, parent: null, evidence: ['a'] },
+    { id: 'container://d/x', type: 'Container', name: 'X', parent: 'system://d', evidence: ['a'] },
+    ...extra,
+  ], edges: [] } });
+  await fetch(`${BASE}/api/models/dvd1`, { method: 'PUT',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mk('A', [])) });
+  await fetch(`${BASE}/api/models/dvd2`, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(mk('A2', [{ id: 'container://d/n', type: 'Container', name: 'N', parent: 'system://d', evidence: ['a'] }])) });
+
+  const page = await browser.newPage();
+  await page.evaluateOnNewDocument(() => { try { localStorage.clear(); } catch (e) {} });
+  page.on('pageerror', (e) => console.log('PAGEERROR:', e.message));
+  await page.setViewport({ width: 1500, height: 950 });
+  await page.goto(`${BASE}/?renderer=svg`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.querySelector('main.layout')?.dataset.wired === '1', { timeout: 20000 });
+  await openSidebar(page);
+  await loadModel(page, 'dvd1');
+  await sleep(300);
+
+  const d = await page.evaluate(() => window.__archideDelta('dvd1', 'dvd2'));
+  check('G3 delta: a delta reports counts',
+    d && d.summary && d.summary.added >= 1 && d.summary.changed >= 1, JSON.stringify(d && d.summary));
+
+  const kept = await page.evaluate(() => !!window.__archideDeltaLast());
+  check('G3 delta: the last delta is kept', kept, String(kept));
+
+  const hasCmd = await page.evaluate(async () => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+    await new Promise((r) => setTimeout(r, 200));
+    const txt = document.body.textContent || '';
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    return /Architecture delta/.test(txt);
+  });
+  check('G3 delta: the palette exposes a delta command', hasCmd, String(hasCmd));
+
+  await page.close();
+}
+
 (async () => {
   const browser = await puppeteer.launch({
     executablePath: CHROME,
@@ -4428,7 +4930,15 @@ async function runLive(browser) {
       ['runAgentToolsUi', runAgentToolsUi], ['runProjectManage', runProjectManage],
       ['runSetupContext', runSetupContext], ['runMermaidC4', runMermaidC4], ['runMermaidTheme', runMermaidTheme],
       ['runMermaidExport', runMermaidExport], ['runMermaidSequence', runMermaidSequence],
-      ['runMermaidC4Layout', runMermaidC4Layout], ['runPaletteSource', runPaletteSource], ['runLive', runLive],
+      ['runMermaidC4Layout', runMermaidC4Layout],       ['runPaletteSource', runPaletteSource], ['runLive', runLive], ['runReviewDocs', runReviewDocs],
+      ['runLayoutGates', runLayoutGates],
+      ['runLayoutIR', runLayoutIR],
+      ['runDeepLinks', runDeepLinks],
+      ['runDiagramTheme', runDiagramTheme],
+      ['runExport', runExport],
+      ['runStory', runStory],
+      ['runGuide', runGuide],
+      ['runDelta', runDelta],
     ];
     const only = (process.env.ARCHIDE_ONLY || '').split(',').map((s) => s.trim()).filter(Boolean);
     const toRun = only.length ? SUITE.filter(([n]) => only.includes(n)) : SUITE;

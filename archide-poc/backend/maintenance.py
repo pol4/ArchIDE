@@ -19,6 +19,10 @@ def _prune(directory: pathlib.Path, keep: int) -> int:
         try:
             path.unlink()
             removed += 1
+            try:                                    # keep the sha256 receipt in sync (G2/ADR-0030)
+                path.with_name(path.name + ".sha256").unlink()
+            except OSError:
+                pass
         except OSError:
             pass
     return removed

@@ -21,9 +21,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from backend import agents, analysis, archdoc, auth as auth_mod, codegen, design, dialogue as dialogue_mod, metrics as metrics_mod, docs as docs_mod, feedback as feedback_mod, gateway, graphdiff, handoff, layouts, maintenance, metamodel, model_store, projects, rag as rag_mod, runtime, sandbox
+from backend import acceptance as acceptance_mod, agents, analysis, archdoc, auth as auth_mod, codegen, design, dialogue as dialogue_mod, metrics as metrics_mod, docs as docs_mod, feedback as feedback_mod, gateway, graphdiff, handoff, layouts, maintenance, metamodel, model_store, projects, rag as rag_mod, runtime, sandbox
 from backend import constraints as constraints_mod
 from backend import generate as generate_mod
+from backend import guide as guide_mod
 from backend import review as review_mod
 from backend import slice as slice_mod
 from backend.extract import extract_aspects
@@ -49,7 +50,7 @@ _MODEL_RE = re.compile(r"^/api/models(?:/([A-Za-z0-9._-]+))?$")
 _MODEL_SUB_RE = re.compile(r"^/api/models/([A-Za-z0-9._-]+)/(aggregations|coverage|slice|constraints|validate|scaffold|layout|documentation)$")
 _DOC_RE = re.compile(r"^/api/docs/([0-9a-f]+)(/requirements)?$")
 _EDIT_RE = re.compile(r"^/api/models/([A-Za-z0-9._-]+)/(edit|impact|review|reconcile)$")
-_GEN_RE = re.compile(r"^/api/models/([A-Za-z0-9._-]+)/(generate|workpackage|markers|coverage-matrix|conformance|conformance-loop|codegen|handoff)$")
+_GEN_RE = re.compile(r"^/api/models/([A-Za-z0-9._-]+)/(generate|workpackage|markers|coverage-matrix|conformance|conformance-loop|codegen|handoff|acceptance)$")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -562,6 +563,25 @@ class Handler(BaseHTTPRequestHandler):
             if project is None:
                 return self._json(404, {"detail": "unknown project"})
             return self._json(200, {"ok": True, "view": project.get("view")})
+        if route == "/api/guide":
+            try:
+                body = self._read_json()
+            except json.JSONDecodeError as exc:
+                return self._json(400, {"detail": f"invalid JSON: {exc}"})
+            return self._json(200, guide_mod.suggest(str(body.get("q") or body.get("question") or "")))
+        if route == "/api/delta":
+            try:
+                body = self._read_json()
+            except json.JSONDecodeError as exc:
+                return self._json(400, {"detail": f"invalid JSON: {exc}"})
+            before, after = body.get("before"), body.get("after")
+            if before is None and body.get("before_model"):
+                before = model_store.load_model(config_mod.MODELS_DIR, str(body.get("before_model")))
+            if after is None and body.get("after_model"):
+                after = model_store.load_model(config_mod.MODELS_DIR, str(body.get("after_model")))
+            if before is None or after is None:
+                return self._json(400, {"detail": "provide before/after graphs or before_model/after_model"})
+            return self._json(200, graphdiff.delta(before, after))
         if route == "/api/reconstruct":
             return self._reconstruct()
 
@@ -615,6 +635,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(200, result)
                 if view == "conformance-loop":
                     return self._json(200, generate_mod.conformance_loop(cfg, model, str(body.get("node") or "")))
+                if view == "acceptance":
+                    result_graph = body.get("result")
+                    if not isinstance(result_graph, dict):
+                        name = str(body.get("result_model") or "")
+                        result_graph = model_store.load_model(config_mod.MODELS_DIR, name) if name else None
+                    if not isinstance(result_graph, dict):
+                        return self._json(400, {"detail": "provide a `result` graph or an existing `result_model`"})
+                    return self._json(200, acceptance_mod.accept(cfg, model, result_graph,
+                                                                 str(body.get("scope") or "") or None,
+                                                                 body.get("markers")))
                 return self._json(200, generate_mod.conformance(cfg, model, body.get("markers")))
             except ValueError as exc:
                 return self._json(400, {"detail": str(exc)})
@@ -643,10 +673,10 @@ class Handler(BaseHTTPRequestHandler):
             if match_edit.group(2) == "impact":
                 return self._json(200, {"impacted": edit_mod.impacted(model, str(body.get("node") or ""))})
             if match_edit.group(2) == "review":
-                return self._json(200, review_mod.review(model))
+                return self._json(200, review_mod.review(model, docs_mod.corpus(self._user(None, body))))
             if match_edit.group(2) == "reconcile":
                 apply_fixes = bool(body.get("apply"))
-                result = review_mod.reconcile(model, apply_fixes)
+                result = review_mod.reconcile(model, apply_fixes, docs_mod.corpus(self._user(None, body)))
                 if apply_fixes and result.get("model"):
                     _, digest = model_store.save_model(result.pop("model"), config_mod.MODELS_DIR, match_edit.group(1))
                     result["hash"] = digest

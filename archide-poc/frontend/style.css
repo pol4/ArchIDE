@@ -704,3 +704,44 @@ input.mini.search { width: 130px; }
 }
 .seq-filters.hidden { display: none; }
 .seq-filters select { width: auto; }
+
+/* R23/ADR-0035: diagram visual language (Archify-style presets).
+   Colors of nodes/edges come from JS (attributes), these tokens paint the field
+   and the chrome so a preset/theme change is visible immediately. */
+#canvas, #canvas-b, .awin-svg {
+  background-color: var(--dg-bg, transparent);
+  background-image: radial-gradient(circle at 1px 1px, var(--dg-grid, transparent) 1px, transparent 1.4px);
+  background-size: 20px 20px;
+}
+:root[data-preset="blueprint"] #canvas,
+:root[data-preset="blueprint"] #canvas-b,
+:root[data-preset="blueprint"] .awin-svg {
+  background-image: linear-gradient(var(--dg-grid, transparent) 1px, transparent 1px),
+                    linear-gradient(90deg, var(--dg-grid, transparent) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+:root[data-preset="sketch"] #canvas,
+:root[data-preset="sketch"] #canvas-b,
+:root[data-preset="sketch"] .awin-svg {
+  background-image: radial-gradient(circle at 1px 1px, var(--dg-grid, transparent) 1px, transparent 1.6px);
+  background-size: 22px 22px;
+}
+#canvas .arrow-head { fill: none; }
+
+/* R25/ADR-0037: story/presentation bar (overlays the diagram). */
+.canvas-wrap { position: relative; }
+.story-bar {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; max-width: 92%;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  padding: 8px 12px; box-shadow: 0 12px 28px rgba(0,0,0,.35); z-index: 8;
+}
+.story-bar.hidden { display: none; }
+.story-caption { color: var(--text); font: 600 13px ui-monospace, Menlo, monospace;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46ch; }
+.story-dots { display: flex; gap: 5px; }
+.story-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); cursor: pointer; }
+.story-dot.on { background: var(--accent); }
+.story-count { color: var(--muted); font: 12px ui-monospace, Menlo, monospace; }
+
+

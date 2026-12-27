@@ -32,21 +32,21 @@ window.C4_KIND = C4_KIND;   // shared with the SVG renderer + the Mermaid classD
 // тёмных элементах и чёрный на светлых. Для аспектных типов, которых в C4 нет,
 // взяты близкие оттенки той же палитры.
 const C4_PALETTE = {
-  person:     { fill: "#08427B", text: "#FFFFFF" },
-  system:     { fill: "#1168BD", text: "#FFFFFF" },
-  external:   { fill: "#999999", text: "#FFFFFF" },
-  container:  { fill: "#438DD5", text: "#FFFFFF" },
-  component:  { fill: "#85BBF0", text: "#000000" },
-  database:   { fill: "#438DD5", text: "#FFFFFF" },
-  deployment: { fill: "#999999", text: "#FFFFFF" },
-  interface:  { fill: "#85BBF0", text: "#000000" },
-  access:     { fill: "#08427B", text: "#FFFFFF" },
-  quality:    { fill: "#85BBF0", text: "#000000" },
-  process:    { fill: "#438DD5", text: "#FFFFFF" },
-  behavior:   { fill: "#438DD5", text: "#FFFFFF" },
-  generic:    { fill: "#999999", text: "#FFFFFF" },
+  person:     { fill: "#6D28D9", text: "#FFFFFF" },
+  system:     { fill: "#2563EB", text: "#FFFFFF" },
+  external:   { fill: "#64748B", text: "#FFFFFF" },
+  container:  { fill: "#0EA5E9", text: "#FFFFFF" },
+  component:  { fill: "#9CD0FF", text: "#000000" },
+  database:   { fill: "#7C3AED", text: "#FFFFFF" },
+  deployment: { fill: "#64748B", text: "#FFFFFF" },
+  interface:  { fill: "#9CD0FF", text: "#000000" },
+  access:     { fill: "#6D28D9", text: "#FFFFFF" },
+  quality:    { fill: "#9CD0FF", text: "#000000" },
+  process:    { fill: "#0EA5E9", text: "#FFFFFF" },
+  behavior:   { fill: "#0EA5E9", text: "#FFFFFF" },
+  generic:    { fill: "#64748B", text: "#FFFFFF" },
 };
-const C4_EDGE_COLOR = "#909aa6";   // серый C4, достаточно контрастный на тёмном фоне
+const C4_EDGE_COLOR = "#94a3b8";   // мягкий серо-стальной, контрастный на тёмном фоне
 window.C4_PALETTE = C4_PALETTE;     // R16.2: single source of kind→color for SVG + canvas
 // kind→color is one table (C4_PALETTE). The canvas and the Mermaid `classDef`s read
 // it instead of re-typing their own copy, so the same element keeps the same hue in
@@ -60,6 +60,192 @@ function _mixHex(hex, rgb, t) {
 }
 const _tint = (hex, t) => _mixHex(hex, [255, 255, 255], t);
 const _shade = (hex, t) => _mixHex(hex, [0, 0, 0], t);
+
+// R23/ADR-0035: diagram visual language, inspired by Archify — a set of themeable
+// presets. `classic`+`dark` is EXACTLY the historic C4 palette (no regression); the
+// other presets/themes re-tint the same semantic kinds. Node/edge colours are written
+// as attributes (existing tests read them), so the palette lives here in JS.
+const _K = (system, container, component, database, external, person, deployment) => ({
+  system, container, component, database, external, person, deployment,
+  interface: component, access: person, quality: component, process: container,
+  behavior: container, generic: external,
+});
+const DIAGRAM_PALETTES = {
+  classic: {
+    dark: { base: C4_PALETTE, edge: "#94a3b8", bg: "#0b1220", grid: "#1e293b" },
+    light: { base: C4_PALETTE, edge: "#64748b", bg: "#f4f5f7", grid: "#e9edf2" },
+  },
+  blueprint: {
+    dark: {
+      base: _K({ fill: "#0f766e", text: "#ecfeff" }, { fill: "#0e7490", text: "#ecfeff" },
+               { fill: "#6d28d9", text: "#f5f3ff" }, { fill: "#6d28d9", text: "#f5f3ff" },
+               { fill: "#475569", text: "#e2e8f0" }, { fill: "#b45309", text: "#fffbeb" },
+               { fill: "#475569", text: "#e2e8f0" }),
+      edge: "#94a3b8", bg: "#06131f", grid: "#123044",
+    },
+    light: {
+      base: _K({ fill: "#0f766e", text: "#ffffff" }, { fill: "#0e7490", text: "#ffffff" },
+               { fill: "#6d28d9", text: "#ffffff" }, { fill: "#6d28d9", text: "#ffffff" },
+               { fill: "#64748b", text: "#ffffff" }, { fill: "#b45309", text: "#ffffff" },
+               { fill: "#64748b", text: "#ffffff" }),
+      edge: "#607a8c", bg: "#edf7fa", grid: "#d5e6ee",
+    },
+  },
+  sketch: {
+    dark: {
+      base: _K({ fill: "#8ce99a", text: "#12261a" }, { fill: "#8ce9f0", text: "#0a2429" },
+               { fill: "#ffe066", text: "#3d3200" }, { fill: "#d0bfff", text: "#25163f" },
+               { fill: "#e9e5d6", text: "#2b241d" }, { fill: "#ffa8a8", text: "#3d1616" },
+               { fill: "#ffc078", text: "#3d2600" }),
+      edge: "#e9e5d6", bg: "#162922", grid: "#274a3d",
+    },
+    light: {
+      base: _K({ fill: "#d3f9d8", text: "#1b4332" }, { fill: "#c5f6fa", text: "#0b4a5a" },
+               { fill: "#fff3bf", text: "#5c4200" }, { fill: "#e5dbff", text: "#3b2a6b" },
+               { fill: "#f1f3f5", text: "#343a40" }, { fill: "#ffe3e3", text: "#7a1f1f" },
+               { fill: "#ffe8cc", text: "#6b3b00" }),
+      edge: "#374151", bg: "#ffffff", grid: "#e6ddc8",
+    },
+  },
+};
+const DIAGRAM_PRESETS = ["classic", "blueprint", "sketch"];
+
+function diagramStyle() {
+  const group = DIAGRAM_PALETTES[state.preset] || DIAGRAM_PALETTES.classic;
+  return group[state.theme] || group.dark;
+}
+function diagramPalette(kind) {
+  const base = diagramStyle().base || {};
+  return base[kind] || base.generic || C4_PALETTE[kind] || C4_PALETTE.generic;
+}
+function presetRadius() {
+  return state.preset === "blueprint" ? 2 : state.preset === "sketch" ? 12 : 7;
+}
+function applyDiagramTheme() {
+  const root = document.documentElement;
+  const s = diagramStyle();
+  root.dataset.theme = state.theme || "dark";
+  root.dataset.preset = state.preset || "classic";
+  root.style.setProperty("--dg-bg", s.bg);
+  root.style.setProperty("--dg-grid", s.grid);
+  root.style.setProperty("--dg-arrow", s.edge);
+  root.style.setProperty("--dg-pill", s.bg);
+  root.style.setProperty("--dg-pill-stroke", s.edge);
+}
+function setDiagramTheme(theme, preset) {
+  if (theme) state.theme = theme;
+  if (preset) state.preset = preset;
+  try {
+    localStorage.setItem("archide-theme", state.theme);
+    localStorage.setItem("archide-preset", state.preset);
+  } catch (e) { /* private mode */ }
+  applyDiagramTheme();
+  const btn = $("btn-theme");
+  if (btn) btn.textContent = state.theme === "light" ? "☀" : "☾";
+  const pick = $("preset-pick");
+  if (pick && pick.value !== state.preset) pick.value = state.preset;
+  if (state.graph || state.fullGraph) render();   // re-tint the diagram with the new palette
+}
+window.__archideSetTheme = (t) => setDiagramTheme(t);
+window.__archideSetPreset = (p) => setDiagramTheme(null, p);
+window.__archideDiagramStyle = () => ({ theme: state.theme, preset: state.preset,
+  edge: diagramStyle().edge, systemFill: diagramPalette("system").fill,
+  radius: presetRadius() });
+window.__archidePalette = (kind) => diagramPalette(kind);
+
+// R24/ADR-0036: export the current SVG diagram to SVG / PNG / WebP and a 1200x630 share card.
+function _themeColor(name, fallback) {
+  try {
+    const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return v || fallback;
+  } catch (e) { return fallback; }
+}
+function exportSvgString() {
+  const svg = document.getElementById("canvas");
+  const vp = state._viewport;
+  if (!svg || !vp) return "";
+  let bb;
+  try { bb = vp.getBBox(); } catch (e) { return ""; }
+  const pad = 28;
+  const w = Math.max(1, Math.ceil(bb.width + pad * 2));
+  const h = Math.max(1, Math.ceil(bb.height + pad * 2));
+  const style = diagramStyle();
+  const line = _themeColor("--line", style.edge);
+  const muted = _themeColor("--muted", style.edge);
+  const clone = svg.cloneNode(true);
+  clone.removeAttribute("id");
+  const cvp = clone.querySelector("[data-viewport]");
+  if (cvp) cvp.removeAttribute("transform");
+  clone.setAttribute("viewBox", `${bb.x - pad} ${bb.y - pad} ${w} ${h}`);
+  clone.setAttribute("width", w);
+  clone.setAttribute("height", h);
+  const bg = document.createElementNS(NS, "rect");
+  bg.setAttribute("x", bb.x - pad); bg.setAttribute("y", bb.y - pad);
+  bg.setAttribute("width", w); bg.setAttribute("height", h);
+  bg.setAttribute("fill", style.bg);
+  clone.insertBefore(bg, clone.firstChild);
+  const st = document.createElementNS(NS, "style");
+  st.textContent = [
+    ".node-label,.node-type,.node-detail,.node-src,.node-note,.edge-label{font-family:ui-monospace,Menlo,Consolas,monospace}",
+    ".node-label{font-size:12px;font-weight:600}.node-type{font-size:10px}.node-detail{font-size:9px}",
+    ".node-src{font-size:9px}.node-note{font-size:9px}.edge-label{font-size:10px;font-weight:600}",
+    `.boundary-box{fill:none;stroke:${line};stroke-dasharray:7 5;opacity:.85}`,
+    `.boundary-label{fill:${muted};font:600 11px ui-monospace,Menlo,monospace}`,
+    `.edge-label-pill{fill:${style.bg};stroke:${style.edge};stroke-width:.6}`,
+    ".node-box{stroke-width:1.5}",
+  ].join("");
+  clone.insertBefore(st, clone.firstChild);
+  return new XMLSerializer().serializeToString(clone);
+}
+function _svgToImage(svgStr) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(svgStr)));
+  });
+}
+function _shareCardFrom(srcCanvas) {
+  const W = 1200, H = 630;
+  const card = document.createElement("canvas");
+  card.width = W; card.height = H;
+  const ctx = card.getContext("2d");
+  const style = diagramStyle();
+  ctx.fillStyle = style.bg; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = _themeColor("--text", "#e6edf3");
+  ctx.font = "700 30px ui-monospace,Menlo,Consolas,monospace";
+  ctx.fillText(state.modelName || "ArchIDE diagram", 40, 58);
+  const pad = 40, top = 92, boxW = W - pad * 2, boxH = H - top - 44;
+  const ratio = Math.min(boxW / srcCanvas.width, boxH / srcCanvas.height);
+  const dw = srcCanvas.width * ratio, dh = srcCanvas.height * ratio;
+  ctx.drawImage(srcCanvas, pad + (boxW - dw) / 2, top + (boxH - dh) / 2, dw, dh);
+  ctx.fillStyle = _themeColor("--muted", "#94a3b8");
+  ctx.font = "500 16px ui-monospace,Menlo,Consolas,monospace";
+  ctx.fillText("ArchIDE · architecture graph", 40, H - 20);
+  return { ok: true, dataUrl: card.toDataURL("image/png"), width: W, height: H };
+}
+async function exportDiagram(format, scale) {
+  const svgStr = exportSvgString();
+  if (!svgStr) return { ok: false, error: "no diagram" };
+  const width = Number((svgStr.match(/ width="(\d+)"/) || [])[1] || 0);
+  const height = Number((svgStr.match(/ height="(\d+)"/) || [])[1] || 0);
+  if (format === "svg") return { ok: true, svg: svgStr, width, height };
+  const sc = Number(scale) || 2;
+  let img;
+  try { img = await _svgToImage(svgStr); } catch (e) { return { ok: false, error: "raster failed" }; }
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * sc));
+  canvas.height = Math.max(1, Math.round(height * sc));
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = diagramStyle().bg; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  if (format === "share") return _shareCardFrom(canvas);
+  const mime = format === "webp" ? "image/webp" : "image/png";
+  return { ok: true, dataUrl: canvas.toDataURL(mime), width: canvas.width, height: canvas.height };
+}
+window.__archideExport = (format, scale) => exportDiagram(format, scale);
+window.__archideExportSvg = () => exportSvgString();
+
 
 const C4_KIND_LABEL = {
   person: "Person", system: "Software System", external: "External System",
@@ -149,14 +335,16 @@ const CONFIG_FIELDS = [
 
 const state = {
   config: null, agents: [], runId: null, since: 0, poll: null, saveTimer: null,
-  graph: null, fullGraph: null, focus: null, selected: null, byId: null, kids: null, rootId: null,
+  graph: null, fullGraph: null, focus: null, deep: null, selected: null, byId: null, kids: null, rootId: null,
+  theme: "dark", preset: "classic",
+  story: { open: false, steps: [], index: 0 },
   awinSeq: {}, lens: null, lensFocus: null,
   split: false, splitView: null, _splitSig: null, _seqSig: null,
   levelOnly: null, levelsUp: 1, levelsDown: 2,
   sourceMode: "all", aspects: new Set(["structure"]),
   view: "c4", treeSel: null, treeHidden: false, groupMode: "containers",
   canvasMode: {},
-  layout: { mode: "", layout: "", positions: {} }, layoutModel: null, layoutTimer: null,
+  layout: { mode: "", layout: "", positions: {}, routes: {} }, layoutModel: null, layoutTimer: null,
   ragHits: [], promptHistory: [], promptIndex: 0, pendingDoc: null, modelName: null,
   workspace: "study", modelHash: null, validation: null, problemViolations: [], diff: null, _sbSig: null,
   renderer: "svg",
@@ -703,12 +891,238 @@ function applyRendererParam() {
   } catch (e) { /* ignore */ }
 }
 
+// G3 (ADR-0034): deep links — share a concrete view via the URL fragment
+// (#level=, #focus=, #reach=, #route=A~B). reach/route are computed client-side.
+function graphAdjacency(graph, withLinks) {
+  const adj = new Map();
+  const add = (a, b) => { if (!a || !b) return; if (!adj.has(a)) adj.set(a, new Set()); adj.get(a).add(b); };
+  if (withLinks) ((graph && graph.nodes) || []).forEach((n) => { if (n && n.id && n.parent) { add(n.id, n.parent); add(n.parent, n.id); } });
+  ((graph && graph.edges) || []).forEach((e) => { add(e.source, e.target); add(e.target, e.source); });
+  return adj;
+}
+function reachable(graph, id) {
+  const adj = graphAdjacency(graph, false);      // reach follows relationships (edges)
+  const seen = new Set([id]);
+  const queue = [id];
+  while (queue.length) {
+    const cur = queue.shift();
+    (adj.get(cur) || []).forEach((next) => { if (!seen.has(next)) { seen.add(next); queue.push(next); } });
+  }
+  return seen;
+}
+function neighborhood(graph, id) {
+  const adj = graphAdjacency(graph, true);       // focus includes structure (containment)
+  const ids = new Set([id]);
+  (adj.get(id) || []).forEach((next) => ids.add(next));
+  return ids;
+}
+function shortestPath(graph, a, b) {
+  if (a === b) return [a];
+  const adj = graphAdjacency(graph, false);       // route follows relationships (edges)
+  if (!adj.has(a) || !adj.has(b)) return null;
+  const prev = new Map([[a, null]]);
+  const queue = [a];
+  while (queue.length) {
+    const cur = queue.shift();
+    for (const next of (adj.get(cur) || [])) {
+      if (prev.has(next)) continue;
+      prev.set(next, cur);
+      if (next === b) {
+        const path = [next];
+        let p = cur;
+        while (p != null) { path.unshift(p); p = prev.get(p); }
+        return path;
+      }
+      queue.push(next);
+    }
+  }
+  return null;
+}
+function applyDeepLink() {
+  const hash = String(location.hash || "").replace(/^#/, "");
+  if (!hash) return false;
+  const params = new URLSearchParams(hash);
+  const graph = state.graph || state.fullGraph;
+  let changed = false;
+  if (params.has("level")) {
+    const n = Number(params.get("level"));
+    if (Number.isInteger(n) && n >= 0 && n <= 3) {
+      state.levelOnly = n;
+      state.deep = null;
+      const sel = $("level-jump"); if (sel) sel.value = String(n);
+      changed = true;
+    }
+  }
+  if (params.has("focus")) {
+    const id = params.get("focus");
+    state.focus = id;
+    state.deep = graph ? { mode: "focus", anchor: id, ids: [...neighborhood(graph, id)] } : null;
+    changed = true;
+  }
+  if (params.has("reach") && graph) {
+    const id = params.get("reach");
+    state.deep = { mode: "reach", anchor: id, ids: [...reachable(graph, id)] };
+    state.focus = id;
+    changed = true;
+  }
+  if (params.has("route") && graph) {
+    const [a, b] = String(params.get("route")).split("~");
+    const path = a && b ? shortestPath(graph, a, b) : null;
+    state.deep = { mode: "route", anchor: a, ids: path || [] };
+    if (a) state.focus = a;
+    changed = true;
+  }
+  if (changed) render();
+  return changed;
+}
+function syncHash() {
+  const parts = [];
+  if (state.levelOnly !== null && state.levelOnly !== undefined && state.levelOnly !== "") parts.push("level=" + state.levelOnly);
+  if (state.deep && state.deep.mode === "reach") parts.push("reach=" + encodeURIComponent(state.deep.anchor));
+  else if (state.deep && state.deep.mode === "route") parts.push("route=" + state.deep.ids.join("~"));
+  if (!state.deep && state.focus) parts.push("focus=" + encodeURIComponent(state.focus));
+  const next = parts.length ? "#" + parts.join("&") : "";
+  history.replaceState(null, "", location.pathname + location.search + next);
+}
+window.__archideView = () => ({ level: state.levelOnly, focus: state.focus, deep: state.deep,
+                               total: (((state.graph || state.fullGraph || {}).nodes) || []).length,
+                               visible: [...(state._visibleIds || [])] });
+
+// R25/ADR-0037: Story/presentation mode — a guided tour of the diagram. The default
+// story is generated from the graph (overview → each structural node in hierarchy
+// order); each step reuses the existing view mechanisms (focus/neighbourhood).
+function buildStory() {
+  const graph = state.fullGraph || state.graph || { nodes: [], edges: [] };
+  const nodes = graph.nodes || [];
+  const byParent = new Map();
+  nodes.forEach((n) => {
+    const p = n.parent || null;
+    if (!byParent.has(p)) byParent.set(p, []);
+    byParent.get(p).push(n);
+  });
+  const order = [];
+  const structural = (n) => ["system", "container", "external"].indexOf(c4Kind(n.type)) >= 0;
+  const walk = (pid) => {
+    (byParent.get(pid) || []).forEach((n) => { if (structural(n)) order.push(n); walk(n.id); });
+  };
+  walk(null);
+  if (!order.length) nodes.forEach((n) => { if (structural(n)) order.push(n); });
+  const steps = [{ title: "Overview",
+    caption: state.modelName ? `Architecture of ${state.modelName}` : "Architecture overview", deep: null }];
+  order.forEach((n) => {
+    const k = c4Kind(n.type);
+    steps.push({ title: n.name || n.id,
+      caption: `${C4_KIND_LABEL[k] || n.type}: ${n.name || n.id}`,
+      deep: { mode: "focus", anchor: n.id, ids: [...neighborhood(graph, n.id)] }, focus: n.id });
+  });
+  return steps;
+}
+function updateStoryBar() {
+  const st = state.story;
+  const bar = $("story-bar");
+  if (!bar) return;
+  bar.classList.toggle("hidden", !st.open);
+  if (!st.open) return;
+  const step = st.steps[st.index] || {};
+  if ($("story-caption")) $("story-caption").textContent = step.caption || step.title || "";
+  if ($("story-count")) $("story-count").textContent = `${st.index + 1} / ${st.steps.length}`;
+  const dots = $("story-dots");
+  if (dots) {
+    dots.innerHTML = "";
+    st.steps.forEach((_, i) => {
+      const d = document.createElement("span");
+      d.className = "story-dot" + (i === st.index ? " on" : "");
+      d.addEventListener("click", () => applyStoryStep(i));
+      dots.appendChild(d);
+    });
+  }
+}
+function applyStoryStep(i) {
+  const st = state.story;
+  if (!st.open) return;
+  st.index = Math.max(0, Math.min(st.steps.length - 1, i));
+  const step = st.steps[st.index];
+  state.deep = step.deep ? { mode: step.deep.mode, anchor: step.deep.anchor, ids: [...step.deep.ids] } : null;
+  state.focus = step.focus || null;
+  render();
+  updateStoryBar();
+}
+function openStory() {
+  state.story = { open: true, steps: buildStory(), index: 0 };
+  applyStoryStep(0);
+}
+function closeStory() {
+  state.story.open = false;
+  state.deep = null;
+  state.focus = null;
+  render();
+  updateStoryBar();
+}
+function storyNext() { applyStoryStep(state.story.index + 1); }
+function storyPrev() { applyStoryStep(state.story.index - 1); }
+window.__archideStory = () => ({ open: state.story.open, index: state.story.index,
+  count: state.story.steps.length,
+  caption: (state.story.steps[state.story.index] || {}).caption || "" });
+window.__archideStoryOpen = openStory;
+window.__archideStoryNext = storyNext;
+window.__archideStoryPrev = storyPrev;
+window.__archideStoryClose = closeStory;
+
+// G3/ADR-0038: guide — recommend an aspect for a question and open it.
+async function runGuide(q) {
+  const text = String(q || "").trim();
+  if (!text) { setStatus("guide: type a question", "error"); return null; }
+  let res;
+  try {
+    res = await api("/api/guide", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: text }) });
+  } catch (e) { setStatus("guide: request failed", "error"); return null; }
+  state.deep = null;
+  if (VIEW_TABS.indexOf(res.aspect) >= 0) setView(res.aspect);
+  setStatus(`guide → ${res.aspect} (${res.diagram})`, "ok");
+  return res;
+}
+window.__archideGuide = runGuide;
+window.__archideAspectView = () => ({ view: state.view, aspects: [...(state.aspects || [])] });
+
+// G3/ADR-0039: temporal delta — compare two saved models (before → after).
+async function runDelta(beforeName, afterName) {
+  let d;
+  try {
+    const before = await api(`/api/models/${encodeURIComponent(beforeName)}`);
+    const after = await api(`/api/models/${encodeURIComponent(afterName)}`);
+    d = await api("/api/delta", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ before, after }) });
+  } catch (e) { setStatus("delta: request failed", "error"); return null; }
+  state._delta = d;
+  setStatus(`delta: +${d.summary.added} −${d.summary.removed} ~${d.summary.changed} ↦${d.summary.moved}`, "ok");
+  return d;
+}
+window.__archideDelta = runDelta;
+window.__archideDeltaLast = () => state._delta || null;
+
+
+
+
 async function init() {
   buildAspectChips();
   applyRendererParam();
+  try {
+    const savedTheme = localStorage.getItem("archide-theme"); if (savedTheme) state.theme = savedTheme;
+    const savedPreset = localStorage.getItem("archide-preset"); if (savedPreset) state.preset = savedPreset;
+  } catch (e) { /* private mode */ }
+  applyDiagramTheme();
+  window.addEventListener("hashchange", applyDeepLink);
+  document.addEventListener("keydown", (e) => {
+    if (!state.story.open) return;
+    if (e.key === "ArrowRight") { e.preventDefault(); storyNext(); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); storyPrev(); }
+    else if (e.key === "Escape") { closeStory(); }
+  });
   if (new URLSearchParams(location.search).has("demo")) {
     await initDemo();
     applyRenderer();
+    applyDeepLink();
     return;
   }
   const [config, agents, metamodel] = await Promise.all([
@@ -746,6 +1160,7 @@ async function init() {
   await restoreUi();
   applyRenderer();
   loadVolumeInfo();
+  applyDeepLink();
 }
 
 // ---------------------------------------------------------------------------
@@ -1092,7 +1507,7 @@ async function deleteProject() {
     state.modelName = null;
     setGraph(null);
     state.selected = null; state.focus = null; state.validation = null;
-    state.layout = { mode: "", layout: "", positions: {} }; state.layoutModel = null;
+    state.layout = { mode: "", layout: "", positions: {}, routes: {} }; state.layoutModel = null;
     if ($("project-select")) $("project-select").value = "";
     ["model_load", "arch_model", "gen_model"].forEach((eid) => { if ($(eid)) $(eid).value = ""; });
     renderProjectChat([]);
@@ -1438,6 +1853,10 @@ function paletteCommands() {
     { group: "model", label: "Export model", run: () => exportGraph() },
     { group: "model", label: "Import model…", run: () => $("import_file").click() },
     { group: "view", label: "Back to C4 view", run: () => { if (state.lens) closeLens(); } },
+    { group: "view", label: "Guide: suggest an aspect…", hint: "ask a question",
+      run: () => { const i = $("guide-input"); if (i) { i.focus(); if (i.select) i.select(); } } },
+    { group: "model", label: "Architecture delta…", hint: "before → after",
+      run: () => { const b = window.prompt("Before model name:"); const a = window.prompt("After model name:"); if (b && a) runDelta(b, a); } },
     { group: "view", label: "Fit the whole view (home)", run: () => goHome() },
     { group: "view", label: "Export all aspect views (SVG)", run: () => exportAllAspects() },
     { group: "view", label: "Level L1 · System", run: () => setLevel(0) },
@@ -1479,9 +1898,11 @@ function paletteCommands() {
 function setLevel(index) {
   state.levelOnly = index;
   state.focus = null;
+  state.deep = null;
   const select = $("level-jump");
   if (select) select.value = String(index);
   render();
+  syncHash();
   setStatus(`level L${index + 1}`, "ok");
   persistUi();
 }
@@ -2240,6 +2661,15 @@ function wireArchitectPanel() {
     if (!result) { archShow("enter the result model name (reconstruct the delivered repository first)"); return; }
     archCall("graph diff", "POST", "/api/graphdiff", {
       target_model: name, result_model: result,
+      scope: ($("arch_node") ? $("arch_node").value.trim() : "") || undefined,
+    });
+  });
+  $("arch-accept").addEventListener("click", () => {
+    const name = archModel(); if (!name) return;
+    const result = ($("arch_target").value || "").trim();
+    if (!result) { archShow("enter the result model name (reconstruct the delivered repository first)"); return; }
+    archCall("acceptance", "POST", `/api/models/${encodeURIComponent(name)}/acceptance`, {
+      result_model: result,
       scope: ($("arch_node") ? $("arch_node").value.trim() : "") || undefined,
     });
   });
@@ -3732,7 +4162,9 @@ function applyLevelJump() {
   const raw = $("level-jump") ? $("level-jump").value : "";
   state.levelOnly = raw === "" ? null : Number(raw);
   state.focus = null;
+  state.deep = null;
   render();
+  syncHash();
   setStatus(state.levelOnly === null ? "level: auto (around the focus)" : `level L${state.levelOnly + 1}`, "ok");
 }
 
@@ -4015,7 +4447,9 @@ function focusSelectedNode() {
 function resetSlice() {
   state.graph = state.fullGraph;
   state.focus = null;
+  state.deep = null;
   state.selected = null;
+  syncHash();
   $("view-info").textContent = "";
   render();
 }
@@ -4220,6 +4654,10 @@ function drawPane(svg, wrap, emptyEl, aspectsSet, view) {
   }
   // R17.2: the ids the diagram currently shows — the tree navigator uses this to
   // decide whether an entity needs a view/level change to become visible.
+  if (state.deep && state.deep.ids && state.deep.ids.length) {   // G3/ADR-0034: deep-link view
+    const keep = new Set(state.deep.ids);
+    visNodes = [...byId.values()].filter((n) => keep.has(n.id) && matchMode(n) && matchAspect(n));
+  }
   state._visibleIds = new Set(visNodes.map((n) => n.id));
 
   const NW = 200, NH = 96, GX = 26, GY = 74, PAD = 60, LABEL_W = 140;
@@ -4374,14 +4812,33 @@ function drawPane(svg, wrap, emptyEl, aspectsSet, view) {
   marker.setAttribute("orient", "auto-start-reverse");
   // userSpaceOnUse — наконечник не сжимается вместе с зумом
   marker.setAttribute("markerUnits", "userSpaceOnUse");
+  marker.setAttribute("fill", diagramStyle().edge);   // marker colour == edge colour (test + readability)
   const head = document.createElementNS(NS, "path");
-  head.setAttribute("d", "M0,1 L10,5 L0,9 z");
-  head.setAttribute("fill", C4_EDGE_COLOR);
+  // R23/ADR-0035: an open chevron arrowhead (Archify-style) instead of a filled triangle
+  head.setAttribute("class", "arrow-head");
+  head.setAttribute("d", "M2,1.5 L9,5 L2,8.5");
+  head.setAttribute("fill", "none");
+  head.setAttribute("stroke", diagramStyle().edge);
+  head.setAttribute("stroke-width", "1.7");
+  head.setAttribute("stroke-linecap", "round");
+  head.setAttribute("stroke-linejoin", "round");
   marker.appendChild(head);
   defs.appendChild(marker);
+  // R23/ADR-0035: a soft card shadow gives node cards depth (Archify-style polish).
+  const shadow = document.createElementNS(NS, "filter");
+  shadow.setAttribute("id", "card-shadow");
+  shadow.setAttribute("x", "-25%"); shadow.setAttribute("y", "-25%");
+  shadow.setAttribute("width", "150%"); shadow.setAttribute("height", "160%");
+  const drop = document.createElementNS(NS, "feDropShadow");
+  drop.setAttribute("dx", "0"); drop.setAttribute("dy", "1.5");
+  drop.setAttribute("stdDeviation", "2.2");
+  drop.setAttribute("flood-color", "#000000"); drop.setAttribute("flood-opacity", "0.35");
+  shadow.appendChild(drop);
+  defs.appendChild(shadow);
   svg.appendChild(defs);
 
   const viewport = document.createElementNS(NS, "g");
+  viewport.setAttribute("data-viewport", "");
   svg.appendChild(viewport);
 
   const levelText = document.createElementNS(NS, "text");
@@ -4452,13 +4909,20 @@ function drawPane(svg, wrap, emptyEl, aspectsSet, view) {
     const gap = 6;
     const from = edgeAnchor(acx, acy, a.w, a.h, dx, dy, gap);
     const to = edgeAnchor(bcx, bcy, b.w, b.h, -dx, -dy, gap);
-    const colour = C4_EDGE_COLOR;   // в C4 все связи одного серого цвета
+    const colour = diagramStyle().edge;   // R23/ADR-0035: preset/theme edge colour
     // a gentle bend keeps the arrow clear of the boxes it passes
     const nx = -(to.y - from.y), ny = to.x - from.x;
     const nl = Math.hypot(nx, ny) || 1;
     const bend = Math.min(26, Math.hypot(to.x - from.x, to.y - from.y) * 0.12);
-    const cx = (from.x + to.x) / 2 + (nx / nl) * bend;
-    const cy = (from.y + to.y) / 2 + (ny / nl) * bend;
+    let cx = (from.x + to.x) / 2 + (nx / nl) * bend;
+    let cy = (from.y + to.y) / 2 + (ny / nl) * bend;
+    // G2/ADR-0033: an authored route overrides the auto bend, so the projection keeps
+    // the architect's chosen line between renders (auto-layout stays the fallback).
+    const route = state.layout && state.layout.routes
+      && state.layout.routes[e.source + "|" + e.target];
+    if (route && typeof route.x === "number" && typeof route.y === "number") {
+      cx = route.x; cy = route.y;
+    }
     const path = document.createElementNS(NS, "path");
     path.setAttribute("d", `M${from.x},${from.y} Q${cx},${cy} ${to.x},${to.y}`);
     path.setAttribute("class", "edge-line" + (t === "contains" ? " edge-contains" : ""));
@@ -4495,7 +4959,9 @@ function drawPane(svg, wrap, emptyEl, aspectsSet, view) {
       pill.setAttribute("y", bb.y - 1);
       pill.setAttribute("width", bb.width + 8);
       pill.setAttribute("height", bb.height + 2);
-      pill.setAttribute("rx", 3);
+      pill.setAttribute("rx", Math.round((bb.height + 2) / 2));
+      pill.setAttribute("fill", diagramStyle().bg);
+      pill.setAttribute("stroke", diagramStyle().edge);
       labelLayer.insertBefore(pill, label);
     } catch (err) { /* getBBox is best-effort */ }
   });
@@ -4528,16 +4994,22 @@ function drawPane(svg, wrap, emptyEl, aspectsSet, view) {
     const banded = kind === "system" || kind === "container" || kind === "external";
     const g = document.createElementNS(NS, "g");
     g.setAttribute("transform", `translate(${p.x},${p.y})`);
+    if (state.deep && state.deep.ids && state.deep.ids.indexOf(node.id) >= 0) {
+      g.classList.add("deep-node");                              // G3/ADR-0034
+      if (node.id === state.deep.anchor) g.classList.add("deep-anchor");
+    }
     g.setAttribute("data-node-id", node.id);
     g.setAttribute("data-c4", kind);
     const rect = document.createElementNS(NS, "rect");
     rect.setAttribute("class", "node-box" + (drillable ? " drillable" : "") + (selected ? " sel-node" : ""));
     rect.setAttribute("width", p.w);
     rect.setAttribute("height", p.h);
-    const palette = C4_PALETTE[kind] || C4_PALETTE.generic;
+    const palette = diagramPalette(kind);
     rect.setAttribute("fill", palette.fill);
     rect.setAttribute("stroke", selected ? "#FFFFFF" : "rgba(0,0,0,0.35)");
+    rect.setAttribute("rx", presetRadius());
     rect.setAttribute("stroke-width", String(selected ? 3 : neighbor ? 2 : 1));
+    rect.setAttribute("filter", "url(#card-shadow)");   // R23/ADR-0035: card depth
     if (external) rect.setAttribute("stroke-dasharray", "7 5");
     g.appendChild(rect);
     if (kind === "deployment") {
@@ -5109,6 +5581,108 @@ function svgViewAspect(svg) {
   const p = m[1].trim().split(/[\s,]+/).map(Number);
   return p.length >= 4 && p[3] ? p[2] / p[3] : 0;
 }
+// G2 (ADR-0032): layout-quality gates. Measure the *rendered* SVG geometry (screen
+// coordinates, so ancestor transforms are accounted for) and report readable-layout
+// violations with stable codes. Gates: node overlap, edge crossings, a label colliding
+// with several edges, and too-small text. Tolerant: a source it cannot measure is "ok".
+const LAYOUT_CODES = ['layout.node_overlap', 'layout.edge_crossing',
+                      'layout.label_edge_overlap', 'layout.text_too_small'];
+
+function _rectOverlap(a, b) {
+  const dx = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const dy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return dx > 0 && dy > 0 ? dx * dy : 0;
+}
+function _screenPoints(path) {
+  let len = 0;
+  try { len = path.getTotalLength(); } catch (e) { return []; }
+  const m = path.getScreenCTM && path.getScreenCTM();
+  if (!len || !m) return [];
+  const steps = Math.max(3, Math.min(24, Math.round(len / 12)));
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    try {
+      const p = path.getPointAtLength((len * i) / steps).matrixTransform(m);
+      pts.push([p.x, p.y]);
+    } catch (e) { /* stop */ }
+  }
+  return pts;
+}
+function _segments(pts) {
+  const out = [];
+  for (let i = 1; i < pts.length; i++) out.push([pts[i - 1], pts[i]]);
+  return out;
+}
+function _segCross(a, b, c, d) {
+  const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  const within = (p, q, r) => Math.min(p[0], r[0]) - 1e-6 <= q[0] && q[0] <= Math.max(p[0], r[0]) + 1e-6
+    && Math.min(p[1], r[1]) - 1e-6 <= q[1] && q[1] <= Math.max(p[1], r[1]) + 1e-6;
+  const o1 = o(a, b, c), o2 = o(a, b, d), o3 = o(c, d, a), o4 = o(c, d, b);
+  if (o1 !== o2 && o3 !== o4) return true;
+  return (o1 === 0 && within(a, c, b)) || (o2 === 0 && within(a, d, b))
+    || (o3 === 0 && within(c, a, d)) || (o4 === 0 && within(c, b, d));
+}
+function _segRect(seg, rect) {
+  const [a, b] = seg;
+  const p = [[rect.x, rect.y], [rect.x + rect.w, rect.y], [rect.x + rect.w, rect.y + rect.h], [rect.x, rect.y + rect.h]];
+  for (let i = 0; i < 4; i++) if (_segCross(a, b, p[i], p[(i + 1) % 4])) return true;
+  return false;
+}
+
+function layoutAudit(svgEl) {
+  const svg = svgEl || document.querySelector('#c4-mermaid svg');
+  const issues = [];
+  if (!svg || !svg.querySelectorAll) return { ok: true, issues, note: 'no diagram' };
+  const box = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+
+  const nodes = [...svg.querySelectorAll('g.node')].map((g, i) => {
+    const shape = g.querySelector('rect, circle, ellipse, polygon') || g;
+    return { id: g.id || g.dataset.id || ('node#' + i), ...box(shape) };
+  });
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = i + 1; j < nodes.length; j++) {
+      if (_rectOverlap(nodes[i], nodes[j]) > 4) {
+        issues.push({ code: 'layout.node_overlap', severity: 'error',
+                      subject: nodes[i].id + '|' + nodes[j].id, message: 'node boxes overlap' });
+      }
+    }
+  }
+
+  const edges = [...svg.querySelectorAll('path.flowchart-link, path.edgePath, path.link')]
+    .map((p, i) => ({ id: p.id || ('edge#' + i), segs: _segments(_screenPoints(p)) }));
+  for (let i = 0; i < edges.length; i++) {
+    for (let j = i + 1; j < edges.length; j++) {
+      const hit = edges[i].segs.some((s1) => edges[j].segs.some((s2) => _segCross(s1[0], s1[1], s2[0], s2[1])));
+      if (hit) issues.push({ code: 'layout.edge_crossing', severity: 'warning',
+                             subject: edges[i].id + '|' + edges[j].id, message: 'edges cross' });
+    }
+  }
+
+  // a label that straddles *several* edges is a readability fault (a label sitting on
+  // its own edge is normal, so one edge is not flagged).
+  [...svg.querySelectorAll('g.edgeLabel, .edgeLabel')].forEach((g, i) => {
+    const rect = box(g);
+    if (!rect.w || !rect.h) return;
+    const touched = new Set();
+    edges.forEach((e) => { if (e.segs.some((s) => _segRect(s, rect))) touched.add(e.id); });
+    if (touched.size >= 2) {
+      issues.push({ code: 'layout.label_edge_overlap', severity: 'warning',
+                    subject: g.textContent.trim() || ('label#' + i), message: 'label collides with edges' });
+    }
+  });
+
+  [...svg.querySelectorAll('text')].forEach((t) => {
+    const size = parseFloat((getComputedStyle(t).fontSize) || t.getAttribute('font-size') || '0');
+    if (size && size < 9) {
+      issues.push({ code: 'layout.text_too_small', severity: 'warning',
+                    subject: (t.textContent || '').trim().slice(0, 40), message: 'text below 9px' });
+    }
+  });
+
+  return { ok: issues.length === 0, issues, counts: { nodes: nodes.length, edges: edges.length } };
+}
+window.__archideLayoutAudit = layoutAudit;
+
 function renderMermaidSvg(text) {
   const key = mermaidTheme() + "|" + text;
   const hit = _mermaidCache.get(key);
@@ -5202,6 +5776,47 @@ function wireRendererToggle() {
     state.renderer = state.renderer === "mermaid" ? "svg" : "mermaid";
     persistUi();
     applyRenderer();
+  });
+  const themeBtn = $("btn-theme");
+  if (themeBtn) {
+    themeBtn.textContent = state.theme === "light" ? "☀" : "☾";
+    themeBtn.addEventListener("click", () => setDiagramTheme(state.theme === "light" ? "dark" : "light"));
+  }
+  const presetPick = $("preset-pick");
+  if (presetPick) {
+    presetPick.value = state.preset || "classic";
+    presetPick.addEventListener("change", () => setDiagramTheme(null, presetPick.value));
+  }
+  const save = (name, href) => {
+    const a = document.createElement("a");
+    a.href = href; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  const baseName = () => (state.modelName || "diagram").replace(/[^A-Za-z0-9._-]+/g, "-");
+  const wireExport = (id, format, ext, mime) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("click", async () => {
+      const out = await exportDiagram(format);
+      if (!out || !out.ok) { setStatus("nothing to export", "error"); return; }
+      if (format === "svg") {
+        save(baseName() + ".svg", "data:image/svg+xml;charset=utf-8," + encodeURIComponent(out.svg));
+      } else {
+        save(baseName() + ext, out.dataUrl);
+      }
+      setStatus(`exported ${format}`, "ok");
+    });
+  };
+  wireExport("export-svg", "svg", ".svg");
+  wireExport("export-png", "png", ".png");
+  wireExport("export-share", "share", "-card.png");
+  if ($("btn-story")) $("btn-story").addEventListener("click", openStory);
+  if ($("story-next")) $("story-next").addEventListener("click", storyNext);
+  if ($("story-prev")) $("story-prev").addEventListener("click", storyPrev);
+  if ($("story-close")) $("story-close").addEventListener("click", closeStory);
+  if ($("guide-go")) $("guide-go").addEventListener("click", () => runGuide($("guide-input") ? $("guide-input").value : ""));
+  if ($("guide-input")) $("guide-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); runGuide($("guide-input").value); }
   });
 }
 
@@ -5449,19 +6064,20 @@ function saveLayout() {
       method: "PUT", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ mode: state.layout.mode || "manual",
                              layout: state.layout.layout || "",
-                             positions: state.layout.positions || {} }),
+                             positions: state.layout.positions || {},
+                             routes: state.layout.routes || {} }),
     }).catch(() => {});
   }, 400);
 }
 
 async function loadLayout(model) {
   state.layoutModel = model || null;
-  state.layout = { mode: "", layout: "", positions: {} };
+  state.layout = { mode: "", layout: "", positions: {}, routes: {} };
   if (!model) return;
   try {
     const saved = await api(`/api/models/${encodeURIComponent(model)}/layout`);
     state.layout = { mode: saved.mode || "", layout: saved.layout || "",
-                     positions: saved.positions || {} };
+                     positions: saved.positions || {}, routes: saved.routes || {} };
   } catch (e) { /* a missing layout is fine */ }
 }
 
@@ -5496,7 +6112,7 @@ function autoLayout() {
       if (view.byId && view.byId.has(id)) positions[id] = { x: p.x, y: p.y };
     });
   }
-  state.layout = { mode: "auto", layout: mode, positions };
+  state.layout = { mode: "auto", layout: mode, positions, routes: {} };
   saveLayout();
   render();
   setStatus(`auto layout: ${mode} (${Object.keys(positions).length} elements)`, "ok");
@@ -5504,7 +6120,7 @@ function autoLayout() {
 
 function resetLayout() {
   const model = state.layoutModel;
-  state.layout = { mode: "", layout: "", positions: {} };
+  state.layout = { mode: "", layout: "", positions: {}, routes: {} };
   if (model) api(`/api/models/${encodeURIComponent(model)}/layout`, { method: "DELETE" }).catch(() => {});
   render();
   setStatus("canvas arrangement reset", "ok");

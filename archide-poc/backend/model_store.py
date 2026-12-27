@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
 import re
+import tempfile
 
 from .constraints import normalize as normalize_constraints
 
@@ -45,13 +47,56 @@ def _safe_name(name: str) -> str:
     return re.sub(r"[^a-zA-Z0-9._-]+", "-", str(name or "model")).strip("-") or "model"
 
 
+def atomic_write(path, text: str, encoding: str = "utf-8") -> str:
+    """Write ``text`` to ``path`` atomically (temp file + fsync + ``os.replace``, G2/ADR-0030).
+
+    A failure never corrupts an existing file: the previous content is untouched and
+    the temporary file is removed. Returns the sha256 of the written bytes.
+    """
+    path = pathlib.Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = text.encode(encoding)
+    digest = hashlib.sha256(data).hexdigest()
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return digest
+
+
+def receipt_path(models_dir, name: str) -> pathlib.Path:
+    """The sha256 receipt sidecar for a saved model (G2/ADR-0030)."""
+    return pathlib.Path(models_dir) / f"{_safe_name(name)}.json.sha256"
+
+
+def read_receipt(models_dir, name: str) -> str | None:
+    """The recorded sha256 of a saved model file, or ``None`` (G2/ADR-0030)."""
+    path = receipt_path(models_dir, name)
+    if not path.is_file():
+        return None
+    try:
+        return path.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
 def save_model(model: dict, models_dir, name: str) -> tuple[pathlib.Path, str]:
     directory = pathlib.Path(models_dir)
     directory.mkdir(parents=True, exist_ok=True)
     data = normalize(model)
     digest = model_hash(data)
     path = directory / f"{_safe_name(name)}.json"
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
+    file_sha = atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True))
+    atomic_write(receipt_path(directory, name), file_sha + "\n")
     return path, digest
 
 
@@ -106,12 +151,16 @@ def load_model(models_dir, name: str) -> dict | None:
 
 
 def delete_model(models_dir, name: str) -> bool:
-    """Remove a saved model file. Returns True when a file was actually removed."""
+    """Remove a saved model file (and its receipt). Returns True when a file was removed."""
     path = pathlib.Path(models_dir) / f"{_safe_name(name)}.json"
     if not path.exists():
         return False
     try:
         path.unlink()
-        return True
     except OSError:
         return False
+    try:
+        receipt_path(models_dir, name).unlink()
+    except OSError:
+        pass
+    return True

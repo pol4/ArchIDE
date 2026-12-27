@@ -109,6 +109,17 @@ DEFAULT_CONFIG = {
     "context": {
         # hard cap on the uploaded context size (characters)
         "max_chars": 400000,
+        # G1/ADR-0026: approximate token budget for the collected context
+        # (0 = no limit). Warn when exceeded; fail the run when strict is set.
+        "token_budget": 0,
+        "token_budget_strict": False,
+        # G1/ADR-0028: input processors run before parsing (off by default). Each:
+        # {"match": glob, "command": str, "timeout": sec, "on_error": "fail"|"keep"|"skip"}
+        "processors": [],
+        # G1/ADR-0029: a cloned (remote) repository's own ignore files are not
+        # trusted unless opted in; an optional sha256 pin must then match.
+        "trust_remote_ignore": False,
+        "trusted_ignore_sha256": "",
         # compress once collected sources exceed this fraction of max_chars
         "compress_at": 0.8,
         # "extract" | "truncate" | "none"

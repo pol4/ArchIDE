@@ -1,0 +1,24 @@
+# ArchIDE
+
+> Architecture graph workspace: the graph (metamodel + evidence) is the source of truth; diagrams are projections.
+
+ArchIDE turns a repository or a plain description into an **architecture graph** and renders views
+(C4 + 10 aspects). Stdlib Python backend (`archide-poc/server.py` + `archide-poc/backend/*`), vanilla-JS
+frontend, no build step.
+
+## Entrypoints
+
+- **MCP server (stdio):** `PYTHONPATH=archide-poc python3 archide-poc/mcp_server.py` — read-only tools `archide.*`.
+- **HTTP API:** `POST /api/reconstruct`, `GET /api/models/<name>`,
+  `POST /api/models/<name>/validate|review|coverage`, `POST /api/guide {q}`, `POST /api/delta {before, after}`.
+- **UI:** `python3 archide-poc/server.py` then open `/`.
+
+## Tools (MCP)
+
+- `archide.list_models`, `archide.get_model`, `archide.validate`, `archide.review`,
+  `archide.coverage`, `archide.guide`, `archide.delta`.
+
+## Docs
+
+- `docs/ROADMAP.md`, `docs/RELEASES.md`, `docs/adr/`, `docs/GRAPH_MODEL.md`, `docs/PRODUCT_CONCEPT.md`,
+  `skills/archide/SKILL.md`.

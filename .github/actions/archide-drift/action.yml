@@ -1,0 +1,35 @@
+name: ArchIDE drift guard
+description: >-
+  Fail a PR when the delivered model drifts from the target architecture model
+  (missing in-scope elements, changed elements, or uncovered requirements).
+  Stdlib only — no LLM, no network.
+
+inputs:
+  target:
+    description: Path to the target architecture model JSON.
+    required: true
+  result:
+    description: Path to the delivered/reconstructed model JSON.
+    required: true
+  fail-on-drift:
+    description: Whether to fail the job when there is drift ("true"/"false").
+    required: false
+    default: "true"
+  output:
+    description: Path to write the delta JSON report.
+    required: false
+    default: archide-drift.json
+
+runs:
+  using: composite
+  steps:
+    - name: Drift guard (target vs delivered)
+      shell: bash
+      run: |
+        set -euo pipefail
+        flag=""
+        if [ "${{ inputs.fail-on-drift }}" = "true" ]; then flag="--fail-on-drift"; fi
+        python3 "${{ github.action_path }}/../../../archide-poc/ci_drift.py" \
+          --target "${{ inputs.target }}" \
+          --result "${{ inputs.result }}" \
+          --json "${{ inputs.output }}" $flag

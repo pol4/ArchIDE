@@ -111,6 +111,7 @@
         <div class="row">
           <button id="arch-codegen" class="secondary" type="button">Code generation</button>
           <button id="arch-diff" class="secondary" type="button">Diff vs result model</button>
+          <button id="arch-accept" class="secondary" type="button" title="consolidated acceptance: graph diff + conformance + coverage">Acceptance (цель ↔ результат)</button>
         </div>
         <pre id="arch-out" class="log">pick a model and run a step…</pre>
       </section>
@@ -189,6 +190,18 @@
         <button id="add-node" class="mini" title="add a node to the current level">＋</button>
         <button id="split-toggle" class="mini" title="show a second aspect pane (split view)">⫽ split</button>
         <button id="renderer-toggle" class="mini" title="switch between the SVG graph and the Mermaid diagram">▦ SVG</button>
+        <button id="btn-theme" class="mini" title="switch the diagram theme (light/dark)">☾</button>
+        <select id="preset-pick" class="mini" title="diagram visual preset">
+          <option value="classic">classic</option>
+          <option value="blueprint">blueprint</option>
+          <option value="sketch">sketch</option>
+        </select>
+        <button id="export-svg" class="mini" title="export the diagram as SVG">⤓ svg</button>
+        <button id="export-png" class="mini" title="export the diagram as PNG">⤓ png</button>
+        <button id="export-share" class="mini" title="export a 1200×630 share card">▣ card</button>
+        <button id="btn-story" class="mini" title="present the diagram as a guided story">▶ story</button>
+        <input id="guide-input" class="mini" type="text" placeholder="guide: ask…" style="width:13ch" title="ask what to look at" />
+        <button id="guide-go" class="mini" title="recommend an aspect for the question">◎ guide</button>
         <button id="copy-mermaid" class="mini" title="copy the current C4 Mermaid source and save it as .mmd">⧉ mermaid</button>
         <span id="c4-zoom" class="zoom-controls">
           <button id="c4-zoom-out" class="mini" title="zoom out">−</button>
@@ -217,6 +230,14 @@
         <div id="c4-mermaid" class="c4-mermaid" aria-label="C4 diagram"></div>
         <div id="canvas-mirror" class="sr-only" aria-hidden="true"></div>
         <div id="empty" class="empty">Run a reconstruction to render the graph.</div>
+        <div id="story-bar" class="story-bar hidden">
+          <button id="story-prev" class="mini" title="previous step (←)">‹</button>
+          <span id="story-caption" class="story-caption"></span>
+          <span id="story-dots" class="story-dots"></span>
+          <span id="story-count" class="story-count"></span>
+          <button id="story-next" class="mini" title="next step (→)">›</button>
+          <button id="story-close" class="mini" title="exit story (Esc)">✕</button>
+        </div>
         <div id="popover" class="popover hidden">
           <label>name <input id="pop_name" type="text" /></label>
           <label>type <select id="pop_type"></select></label>

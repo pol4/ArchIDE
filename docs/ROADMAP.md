@@ -4,10 +4,11 @@
 Сквозное правило (см. [`../AGENTS.md`](../AGENTS.md)): **тесты до реализации → `bash tests/run_e2e.sh` PASS →
 `docs/RELEASES.md` (+ADR) → при UI — скриншот в `docs/screenshots/` и README**.
 
-Текущее: R0–R17.7; e2e **API 312/312, браузер 309/309** (R16.4: canvas-рендер C4 удалён, C4 = SVG + Mermaid;
+Текущее: R0–R33 (R18.1, C11, D12, G1: 21–27 ✅, G2: 28–31 ✅, G3: 32–36 ✅, G4: 37–39 ✅, G5: 40–42 ✅, V1 ✅); e2e **API 399/399, браузер 347/347** (R16.4: canvas-рендер C4 удалён, C4 = SVG + Mermaid;
 R17.1–R17.3: C4-уровень для обоих рендеров + правки инструкцией, дерево-навигатор, эталонный состав
 диаграмм; R17.4/R17.5: инварианты «диаграмма — проекция графа» и «правка → граф»; R17.6: грамматика
-правок rename/retype/connect); MLScan — 3163 узла / 24 контейнера; две версии деплоя. План R17 — раздел **F**.
+правок rename/retype/connect); MLScan — 3163 узла / 24 контейнера; две версии деплоя.
+Планы — разделы **F** (R17: диаграммы-проекции графа) и **G** (опыт сторонних проектов: Archify, Repomix).
 
 ---
 
@@ -103,9 +104,16 @@ R17.1–R17.3: C4-уровень для обоих рендеров + правк
        резолвер отображает метки/ns/имена в идентичность сервиса, каждое ребро — с evidence. **Trust-фильтр**
        (merge + финальный проход) **убирает выдуманные рёбра** между сервисами, не подтверждённые
        артефактами. Итог v13 (**3066 узлов / 2847 рёбер**): межсервисных выдуманных связей — **0**.
-       **Ограничение:** у Helm-шаблонизированных репозиториев (как SandAI-Alauda) литеральные значения
-       скрыты за `{{ }}` → общий извлекатель даёт мало рёбер. Следующее: (а) рендер Helm/values перед
-       разбором, (б) клиенты HTTP в коде как подтверждающий сигнал, (в) ns-уровневые потоки через карту ns→сервис.
+        **Ограничение (снято в R18.1):** у Helm-шаблонизированных репозиториев литеральные значения
+        были скрыты за `{{ }}` → общий извлекатель давал мало рёбер. ✅ **R18.1** закрыл «Следующее»:
+        (а) best-effort **рендер Helm/values** перед разбором (`{{ .Values.* }}`/`{{ .Release.* }}`/
+        `{{ .Chart.* }}` + `default`); (б) **клиенты HTTP в коде** — активный подтверждающий сигнал;
+        (в) **ns-уровневые потоки** через карту ns→сервис. Заодно исправлено: `kind` теперь ищется
+        в любой строке манифеста (`re.M`; раньше реальные манифесты с комментариями/`apiVersion`
+        пропускались целиком), идентичность сервисов — по pod-метке (`app`), а не по имени объекта
+        `NetworkPolicy`, направление ребра — по секции `ingress`/`egress`. Замер на `SandAI-Alauda`
+        (Helm): **0 → 170** рёбер (env 49, netpol 39, netpol-ns 57, http 13, http-env 12), 0 фиктивных;
+        связи совпадают с эталоном. Тесты: `R18.1 relations …` (9 шт).
 10. 🚧 **Многоуровневость и читаемость крупных диаграмм.** `group`/уровни для MLScan, чтобы L3 не был
     «кашей».
     - ✅ **Ограничение крупной нотации** (`renderNotationInto`, `NOTATION_CAP=60`): аспект с сотнями
@@ -115,12 +123,22 @@ R17.1–R17.3: C4-уровень для обоих рендеров + правк
     - ✅ **Дерево сущностей**: структурный каркас (System/Container/Component/Module/Actor/External)
       идёт первым среди детей — на реальной модели к System привязаны сотни аспектных узлов (MLScan:
       201 узел на глубине 1), и раньше каркас тонул в них. Тест `runTreeOrder`.
-11. ⏳ **RAG-заземление + review/reconcile в UI** — обнаружение/исправление расхождений модели.
+11. ✅ **RAG-заземление + review/reconcile в UI** — ревьюер сверяет модель с **документами
+    проекта** (`docs.corpus` → `review(graph, docs)`): замечания `ungrounded_requirement`
+    (требование модели не подтверждено документами) и `doc_gap` (задокументированное
+    требование отсутствует в модели; предлагается как `add_node`, `reconcile` закрывает
+    разрыв), панель Validation показывает новые виды. Без документов ревью остаётся
+    чисто внутренним. Тесты: `C11 …` (API 5 шт + браузерный 1).
 
 ## D. Кодогенерация и приёмка (Ф5)
 
-12. ⏳ Генерация артефактов из модели, **метки трассируемости**, конформанс и **graph-diff**-приёмка
-    «цель ↔ результат» в проде.
+12. ✅ Генерация артефактов из модели, **метки трассируемости**, конформанс и **graph-diff**-приёмка
+    «цель ↔ результат». Сводный приёмочный поток — `backend/acceptance.py` +
+    `POST /api/models/<n>/acceptance`: **graph-diff** (`graphdiff`) + **конформанс меток**
+    (`generate.conformance`) + **матрица покрытия** в одном вердикте (`ok`/`gaps`); сравнение
+    с встроенным графом (`result`) или сохранённой моделью (`result_model`), `scope` —
+    ограничение среза. UI: действие «Acceptance» в панели архитектора. Тесты: `D12 …`
+    (API 5 шт + браузерный 1).
 
 ## E. Деплой и эксплуатация
 
@@ -222,11 +240,202 @@ R17.1–R17.3: C4-уровень для обоих рендеров + правк
 
 ---
 
+## G. Опыт сторонних проектов (Archify, Repomix)
+
+Разобраны два открытых проекта. **Archify** (agent-skill для валидированных интерактивных
+диаграмм) даёт идеи по доставке, проверкам и продуктовой поверхности диаграмм; **Repomix**
+(упаковщик репозитория в AI-дружелюбный контекст) — по входному слою реконструкции. Оба
+работают на стыке с поверхностью ArchIDE, поэтому берём **концепции, форматы и артефакты**
+(списки правил, схемы, форматы вывода, Actions), но **не код и не зависимости** — ядро ArchIDE
+остаётся на stdlib Python. Пункты 21–42.
+
+### G1. Входной контекст реконструкции (Repomix)
+
+21. ✅ **Дисциплина выбора файлов.** Введён приоритет как у Repomix: пользовательские паттерны →
+    `.archideignore` / `.ignore` / `.gitignore` / `.git/info/exclude` (глубже — приоритетнее) →
+    **встроенный список** (адаптация `src/config/defaultIgnore.ts`: `node_modules`, `dist`, `build`,
+    `coverage`, кэши, `__pycache__`, `venv`, lock-файлы, `.env`, бинарь; gitignore-lite матчер
+    `**`/`*`/`?`/якорь; `SKIP_DIRS` — по пути относительно репозитория). Вместо грубого байтового
+    кэпа — **лимит на файл + отчёт** `ignored[{path,reason}]`/`truncated` (каждый путь — один раз).
+    Место: `backend/context.py` (`collect_files`). Тесты: `G1 collect honours ignore files`,
+    `G1 built-in defaults skip vendored directories`, `G1 collect reports what it excluded`,
+    `G1 collect reports each excluded file once`, `G1 custom ignore patterns take precedence`.
+22. ✅ **Проверка секретов перед отправкой в LLM.** Регулярный детектор (адаптация набора правил
+    secretlint: AWS, приватные ключи, GitHub/OpenAI/Slack/Google-токены, строки подключения к БД,
+    `password/token/api_key = value`) — новый модуль `backend/secrets.py` (`find`/`redact`) —
+    исключает файл **до** формирования промпта и пишет причину в отчёт. Место: `context.py`/`secrets.py`.
+    Тест: `G1 secrets are excluded from the context`.
+23. ✅ **Контекст «структура — первой».** Формат промпта в духе XML-вывода Repomix: сводка →
+    **дерево каталогов** → файлы. `prompt.directory_structure(files)`; блок `_sources_block`
+    выводит «## Repository structure» **перед** телами файлов. Место: `backend/prompt.py`.
+    Тест: `G1 the prompt carries the directory structure before the files`.
+24. ✅ **Реальные токены и бюджет.** Приближённый stdlib-токенизатор (`context.approx_tokens`,
+    `token_count`), **дерево токенов** (`token_tree` — суммы по каталогам). Настройка
+    `context.token_budget` (+ `token_budget_strict`): `runner._budget_meta` пишет предупреждение
+    при превышении и **падает** при строгом режиме (проверка базы и доков), числа — в `meta.context`
+    (`tokens`/`token_budget`/`over_budget`). Backend-only: UI-настройки и браузерного теста нет
+    (поверхности пока нет — фиксируется). Место: `context.py`, `runner.py`, `config.py`.
+    [ADR-0026](../adr/ADR-0026-context-tokens-and-budget.md). Тесты: `G1 token counting …`,
+    `G1 token tree …`, `G1 the token budget is configurable`, `G1 the token budget warns when exceeded`,
+    `G1 a strict token budget fails the run`.
+25. ✅ **Git-осознанность.** `context.recent_files(repo, limit=50)` — **локальный**
+    `git -C repo log -n50 --name-only` (только корень work-tree `repo/.git`, без сети; иначе `[]`).
+    `collect_files(..., recent=…)` ставит недавно изменённые файлы **первыми**, поэтому они выживают
+    под бюджетом (не-git каталоги не меняются); счётчик — в отчёте и `meta.context`. Вставка
+    diff/лога в промпт **отложена** (follow-up). Место: `context.py`, `runner.py`.
+    [ADR-0027](../adr/ADR-0027-git-aware-file-priority.md). Тесты: `G1 recent files are read from
+    git history`, `G1 changed files are prioritised`, `G1 a non-git directory has no recent files`.
+26. ✅ **«Processors» для Helm и документов.** Новый `backend/processors.py` — механизм
+    «паттерн → команда» (`{match, command, timeout, on_error}`; содержимое файла на **stdin**, stdout →
+    контент; без shell; timeout; `on_error ∈ {fail,keep,skip}`). **Off по умолчанию**
+    (`context.processors: []`); `runner` применяет до парсинга к коду и докам; обработанные пути —
+    в `meta.context.processors`. Встроенный Helm-рендер R18.1 **сохранён** (аддитивно).
+    [ADR-0028](../adr/ADR-0028-input-processors.md). Тесты: `G1 a processor transforms a matching
+    file before parsing`, `G1 a processor error obeys onError`.
+27. ✅ **Не доверять конфигам удалённого репозитория.** `collect_files(..., trust_ignore=False)` не
+    читает игнор-файлы репозитория (только пользовательские паттерны + встроенные правила).
+    `runner._trust_ignore(is_remote, …)`: локальный путь — доверяем; **клон по умолчанию — нет**;
+    opt-in `context.trust_remote_ignore` + опциональный `context.trusted_ignore_sha256`
+    (`_ignore_digest`, пин содержимого). Недоверие эмитит статус-событие.
+    [ADR-0029](../adr/ADR-0029-remote-repo-trust.md). Тесты: `G1 remote repo ignore files are not
+    trusted by default`, `G1 a cloned repo trusts ignore files only when allowed`.
+
+### G2. Доставка и проверки (Archify)
+
+28. ✅ **Атомарная доставка + receipt.** `model_store.atomic_write` (temp в том же каталоге →
+    `fsync` → `os.replace`, очистка temp при сбое) и **sha256-receipt** `<name>.json.sha256`;
+    `save_model` пишет модель+receipt атомарно; `delete_model`/GC (`maintenance`) чистят receipt.
+    Провал записи **не портит** предыдущую модель. Место: `model_store.py`, `maintenance.py`.
+    [ADR-0030](../adr/ADR-0030-atomic-delivery-and-receipt.md). Тесты: `G2 a model write leaves a
+    sha256 receipt`, `G2 a failed write does not corrupt the model`.
+29. ✅ **Машинночитаемые диагностики.** `backend/diagnostics.py` — единый конверт `{code, severity,
+    subject, message, evidence, supported_fixes}` со **стабильными кодами** (`RULE_CODES`);
+    нормализаторы `from_review`/`from_validation`/`from_diff` + `federate`. Интегрировано аддитивно:
+    `review()`/`reconcile()` и `acceptance` отдают `diagnostics` (эндпоинт `/validate` не меняется).
+    [ADR-0031](../adr/ADR-0031-machine-readable-diagnostics.md). Тесты: `G2 diagnostics carry stable
+    rule codes`, `G2 acceptance diagnostics carry diff codes`, `G2 diagnostics federate review,
+    validation and diff`.
+30. ✅ **Layout-quality gates для SVG-C4 + browser visual-check.** `layoutAudit(svg)` в
+    `frontend/app.js` измеряет отрендеренный SVG (экранные координаты) и рапортует стабильными
+    кодами `layout.node_overlap`/`layout.edge_crossing`/`layout.label_edge_overlap`/`layout.text_too_small`;
+    хук `window.__archideLayoutAudit`. Авто-раскладку Mermaid гейты **сообщают**, не предотвращают;
+    визуальная проверка на 3–4 разрешениях **отложена**. Место: `frontend/app.js`, браузерные тесты.
+    [ADR-0032](../adr/ADR-0032-layout-quality-gates.md). Тесты: `G2 layout gates pass on a clean
+    diagram`, `G2 layout gates reject a crossing diagram`, `G2 layout gates reject overlapping nodes`,
+    `G2 the layout audit runs on the live C4 diagram`.
+31. ✅ **Стабильные авторские координаты (layout IR).** Layout-хранилище хранит `positions` +
+    **`routes`** (авторские контрольные точки связей; `layouts._clean_routes`, round-trip, неверный
+    формат → 400). SVG-проекция использует авторскую точку вместо авто-изгиба; `autoLayout`/`reset`
+    очищают маршруты (авто-раскладка — fallback). Редактор маршрутов в UI — follow-up. Место:
+    `layouts.py`, `frontend/app.js`. [ADR-0033](../adr/ADR-0033-layout-ir.md). Тесты: `G2 the layout
+    store keeps authored routes`, `G2 authored positions drive the projection`, `G2 an authored route
+    is drawn as the edge control point`, `G2 authored positions survive a page reload`.
+
+### G3. Продуктовая поверхность диаграмм (Archify)
+
+32. ✅ **Deep links и режимы focus/reach/route.** Состояние вида во фрагменте URL (`#level=N`,
+    `#focus=ID`, `#reach=ID`, `#route=A~B`); парсится из `location.hash` при загрузке и на
+    `hashchange`. `reach` — достижимость по связям (`edges`, оба направления), `route` — кратчайший
+    путь A→B (клиентский BFS). `state.deep` ограничивает проекцию и подсвечивает узлы; смена
+    уровня/фокуса пишет фрагмент (вид делим). Место: `frontend/app.js`.
+    [ADR-0034](../adr/ADR-0034-deep-links.md). Тесты: `G3 a #level deep link opens that C4 level`,
+    `G3 a #focus deep link scopes the diagram to the node`, `G3 a #reach deep link shows the reachable
+    set`, `G3 a #route deep link shows the path between two nodes`, `G3 the view state is written back
+    to the URL`.
+**V1 ✅ (вне нумерации, по запросу пользователя).** Визуальный язык диаграмм по мотивам ★Archify:
+темы (light/dark) + пресеты `classic`/`blueprint`/`sketch` (переключатели + localStorage), единая
+**kind-палитра** (`C4_PALETTE` — общий базис SVG+Mermaid; **дефолт обновлён** на современный вид и
+виден сразу), node-cards со скруглением по пресету и **тенью** (`card-shadow`),
+рёбра с **open-chevron** наконечником и **label-pill**, поле-сетка/точки по пресету.
+[ADR-0035](../adr/ADR-0035-diagram-visual-language.md). Тесты: `V1 …` (браузер 7 шт). Остаток
+(share-card/экспорт, story) — G3 пп. 33–34.
+33. ✅ **Экспорт SVG/PNG/WebP + share card.** `exportSvgString` (самодостаточный SVG: viewBox по bbox,
+    фон, встроенный стиль), `exportDiagram('svg'|'png'|'webp')` (растр ×2 через canvas) и **share-card
+    1200×630** (заголовок модели + диаграмма + подпись); кнопки `⤓ svg`/`⤓ png`/`▣ card` +
+    `window.__archideExport`. Экспорт — для SVG-рендера. [ADR-0036](../adr/ADR-0036-diagram-export-and-share-card.md).
+    Тесты: `G3 export: the diagram exports as SVG/PNG/WebP`, `G3 export: the share card is 1200x630`,
+    `G3 export: the export buttons are present`.
+34. ✅ **Story/презентация (+ видео — отложено).** `▶ story` открывает **авто-тур** из графа
+    («Overview» → System/Container/External в порядке иерархии); шаг переиспользует проекции
+    (`state.deep` focus + level). Панель с подписью, таймлайном-точками, `i / n`, `‹ ›`, `✕`;
+    клавиши ←/→/Esc; `window.__archideStory*`. **Story video 1080p** (MediaRecorder) **отложено** —
+    недетерминировано в CI. [ADR-0037](../adr/ADR-0037-story-presentation.md). Тесты: `G3 story: opens
+    with an auto-generated tour`, `G3 story: next advances the step and caption`, `G3 story: prev goes
+    back a step`, `G3 story: close leaves presentation`, `G3 story: the timeline shows one dot per step`.
+35. ✅ **`guide`-рекомендатель.** `backend/guide.py` — детерминированный подбор аспекта по вопросу
+    (ключевые слова/синонимы 10 аспектов; имя аспекта — сильнейший сигнал) и типа диаграммы;
+    `POST /api/guide {q}`. UI: поле `guide: ask…` + `◎ guide` и команда палитры → открывает
+    рекомендованный аспектный вид (`setView`); `window.__archideGuide`. [ADR-0038](../adr/ADR-0038-guide-recommender.md).
+    Тесты: `G3 guide: suggests an aspect for a question`, `G3 guide: is deterministic`, `G3 guide: names
+    the diagram type and reason`, `G3 guide: a recommendation opens an aspect view`, `G3 guide: the guide
+    control is present`, `G3 guide: the command palette lists the guide command`.
+36. ✅ **Архитектурная дельта во времени.** `graphdiff.delta(before, after)` — `added/removed/changed/moved`
+    + `edges.added/removed` + `summary` + **receipt** (`before/after_sha256`) + `verdict` (идентичность по
+    **id**); `POST /api/delta {before, after}` (или имена моделей); коды `delta_*` + `diagnostics.from_delta`;
+    команда палитры «Architecture delta…» + `window.__archideDelta`. [ADR-0039](../adr/ADR-0039-architecture-delta.md).
+    Тесты: `G3 delta: reports added/removed/changed/moved`, `G3 delta: carries a receipt`, `G3 delta: is
+    deterministic`, `G3 delta: a delta reports counts`, `G3 delta: the last delta is kept`, `G3 delta: the
+    palette exposes a delta command`.
+
+### G4. Распространение (Archify, Repomix)
+
+37. ✅ **MCP-сервер.** `archide-poc/mcp_server.py` — stdlib MCP поверх **stdio** (JSON-RPC 2.0:
+    `initialize`/`tools/list`/`tools/call`); read-only инструменты `archide.list_models/get_model/validate/
+    review/coverage/guide/delta` поверх ядра (без выполнения кода и записи; без сети). Запуск:
+    `PYTHONPATH=archide-poc python3 archide-poc/mcp_server.py`. [ADR-0040](../adr/ADR-0040-mcp-server.md).
+    Примечание: инструменты — read-only; запуск **реконструкции** (LLM/инфра) и HTTP-транспорт — вне пункта.
+    Тесты: `G4 mcp: initialize reports protocol + server info`, `G4 mcp: tools/list exposes the archide
+    tools`, `G4 mcp: tools/call validate returns a result`, `G4 mcp: an unknown tool is an error`.
+38. ✅ **Agent Skill / `llms.txt`.** Корневой `llms.txt` (карта проекта: суть, точки входа MCP/HTTP/UI,
+    ссылки) и `skills/archide/SKILL.md` (frontmatter `name`/`description`; когда применять, вызов через
+    MCP `archide.*` и HTTP API, примеры, оговорки). Поверхность только из документации.
+    [ADR-0041](../adr/ADR-0041-agent-skill-and-llms.md). Тесты: `G4 llms.txt exists and maps the
+    entrypoints`, `G4 the archide skill has valid frontmatter`, `G4 the skill documents the MCP tools`.
+39. ✅ **GitHub Action (drift guard).** `archide-poc/ci_drift.py` — приёмочный `graphdiff.diff` цель↔результат,
+    delta-JSON и **exit 1 при дрейфе** (`--fail-on-drift`); `.github/actions/archide-drift/action.yml` —
+    **composite** action (`target`/`result`/`fail-on-drift`/`output`). Без LLM/сети. Авто-рендер
+    диаграммы/комментария в PR отложен (нужен браузер в CI). [ADR-0042](../adr/ADR-0042-github-action-drift-guard.md).
+    Тесты: `G4 ci: exit 0 when the result matches the target`, `G4 ci: fail-on-drift fails when elements are
+    missing`, `G4 the drift action is a composite action`.
+
+### G5. Инженерные практики (Archify, Repomix)
+
+40. ✅ **Property-based тесты детерминированного ядра.** Детерминированный (seeded, stdlib) генератор
+    случайных графов и инварианты: `normalize` идемпотентна, `model_hash` стабилен при порядке ключей,
+    **срез не добавляет элементов** (и не бросает), **валидация тотальна**. [ADR-0043](../adr/ADR-0043-property-based-core-tests.md).
+    Тесты: `G5 props: normalize is idempotent`, `G5 props: model hash is stable under key order`,
+    `G5 props: a slice never adds elements`, `G5 props: validation of random graphs is total`. Инварианты
+    merge/reconcile — отдельной задачей.
+41. ✅ **Бенчмарки.** `archide-poc/benchmarks.py` (офлайн, stdlib): `--cases <dir>` (кейс = `reference.json`
+    + `result.json` + `meta.json`); метрики — **покрытие узлов** (через `graphdiff.diff`), **edge-fidelity**
+    (precision/recall/F1), **токены/время** из меты; агрегат и JSON-отчёт; бенчмарки **не гейтят**.
+    [ADR-0044](../adr/ADR-0044-reconstruction-benchmarks.md). Тесты: `G5 bench: computes fidelity and
+    coverage`, `G5 bench: passes through time and tokens`, `G5 bench: aggregates across cases`. hyperfine-стиль
+    повторных замеров — отдельной задачей.
+42. ✅ **Линт-правила и лимиты.** `backend/lint.py` — правила `lint.secret` (общий детектор секретов,
+    без дублирования), `lint.file_too_large`, `lint.file_too_long` + `lint_files`; CLI `archide-poc/lint.py`
+    (обход файлов, `--max-bytes`/`--max-lines`, **exit 1** при находках); коды `lint.*` + `diagnostics.from_lint`.
+    [ADR-0045](../adr/ADR-0045-lint-rules-and-limits.md). Тесты: `G5 lint …` (API 4 шт). **Раздел G (пп. 21–42) закрыт.**
+
+**Что не берём:** стек и зависимости (ArchIDE — stdlib Python); отказ Archify от общего графа
+(это противоположность ядру ArchIDE); позиционирование «упаковать репозиторий в файл» (Repomix) —
+результат ArchIDE всё равно каноническая модель, а упаковка для нас лишь вход.
+
+**Приоритет G:** `21 → 22 → 23` (дешёво, на stdlib, сразу улучшают качество и безопасность
+реконструкции), затем `24 → 25` (токены/бюджет, git-осознанность) и `26` (processors для Helm);
+`28–31` (доставка/гейты) — отдельным блоком; `37–39` (распространение) и `40–42` (практики) — по
+готовности. Каждый пункт при реализации получает ADR и запись в `docs/RELEASES.md`.
+
+---
+
 ## Порядок и критерии готовности
 
 - **Порядок:** F (R17: диаграммы-проекции графа, редактируемость, дерево, типы артефактов) →
-  A2 → A3 → B (агент) → C (реальная реконструкция → настоящая C4) → D → E.
-  F и A1–A3 — UI/граф, не зависят от внешнего LLM; B–E требуют внешнего LLM/инфраструктуры (R18+).
+  G1 (входной контекст: дисциплина файлов, секреты, структура-первым) → A2 → A3 → B (агент) →
+  C (реальная реконструкция → настоящая C4) → G2/G3 (доставка и поверхность диаграмм) → D → E →
+  G4/G5 (распространение и практики).
+  F, A1–A3 и G1–G3 — UI/граф/контекст, не зависят от внешнего LLM; B–E и G4 требуют внешнего
+  LLM/инфраструктуры (R18+).
 - **Definition of done для пункта:** тесты (API/браузер) зелёные, `bash tests/run_e2e.sh` **PASS**,
   обновлены `docs/RELEASES.md` (+ADR при новом решении), при UI-изменениях — свежий скриншот в
   `docs/screenshots/` и на главной странице (README).
