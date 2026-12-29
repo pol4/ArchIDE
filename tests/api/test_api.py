@@ -4006,6 +4006,24 @@ def main() -> int:
           "comp://r/gap" in _ids38 and "system://r" in _ids38 and "cont://r" in _ids38
           and len(_ids38) <= 10 and not any("filler" in i for i in _ids38), str(_ids38))
 
+    # R39 - near-duplicate nodes are consolidated (noise reduction)
+    from backend import consolidate as _cons39
+    _g39 = {"nodes": [
+        {"id": "op://x/run", "type": "Operation", "name": "run", "parent": "iface://x"},
+        {"id": "op://x/run-2", "type": "Operation", "name": "run", "parent": "iface://x"},
+        {"id": "op://y/run", "type": "Operation", "name": "run", "parent": "iface://y"},
+        {"id": "op://x/stop", "type": "Operation", "name": "stop", "parent": "iface://x"},
+    ], "edges": [
+        {"source": "op://x/run", "target": "op://x/stop", "type": "depends_on"},
+        {"source": "op://x/run-2", "target": "op://x/stop", "type": "depends_on"},
+    ]}
+    _out39, _rep39 = _cons39.dedupe(_g39)
+    _ids39 = {n["id"] for n in _out39["nodes"]}
+    _pairs39 = {(e["source"], e["target"]) for e in _out39["edges"]}
+    check("R39 duplicate nodes are merged and edges re-pointed",
+          _ids39 == {"op://x/run", "op://y/run", "op://x/stop"} and _rep39["merged"] == 1
+          and _pairs39 == {("op://x/run", "op://x/stop")}, f"{_ids39} {_rep39}")
+
     # G2 п.28 - atomic model delivery + sha256 receipt (ADR-0030)
     try:
         from backend import model_store as _ms

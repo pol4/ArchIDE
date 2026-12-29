@@ -108,6 +108,12 @@ def _worker(run: Run, repo: str, agent_id: str, cfg: dict, options: dict | None 
         if dropped_edges:
             run.add_event("status", f"sanitize: dropped {dropped_edges} invalid edge(s) "
                                     "so the saved model stays valid and editable")
+        if (cfg.get("llm") or {}).get("mode") != "mock":      # R39: consolidate duplicates (live runs)
+            from . import consolidate
+            graph, consolidation = consolidate.dedupe(graph)
+            if consolidation["merged"]:
+                run.add_event("status", f"consolidate: merged {consolidation['merged']} duplicate node(s), "
+                                        f"dropped {consolidation['dropped_edges']} edge(s)")
         run.meta = meta
         run.graph = graph
         run.validation = validate_graph(graph)
