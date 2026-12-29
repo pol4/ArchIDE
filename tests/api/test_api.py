@@ -3936,6 +3936,60 @@ def main() -> int:
     check("G5 lint: the CLI gates on issues", _lr.returncode == 1, (_lr.stdout + _lr.stderr)[:140])
     _sh39.rmtree(_ldir, ignore_errors=True)
 
+    # R34 - reconstruction robustness: type canonicalization + tolerant JSON parsing
+    from backend.metamodel import canonical_node_type as _cnt34, canonical_edge_type as _cet34
+    check("R34 node types are canonicalized (case + synonyms)",
+          _cnt34("container") == "Container" and _cnt34("DATABASE") == "DataStore"
+          and _cnt34("file") == "Artifact" and _cnt34("nonsense") is None,
+          f"{_cnt34('container')},{_cnt34('DATABASE')},{_cnt34('file')}")
+    check("R34 edge types are canonicalized (case + synonyms)",
+          _cet34("DEPENDS_ON") == "depends_on" and _cet34("call") == "calls"
+          and _cet34("nope") is None, f"{_cet34('DEPENDS_ON')},{_cet34('call')}")
+    from backend.graph_schema import validate_graph as _vg34
+    _g34 = {"nodes": [
+        {"id": "sys://r", "type": "system", "name": "R", "parent": None, "evidence": ["a"]},
+        {"id": "cont://r/a", "type": "container", "name": "A", "parent": "sys://r", "evidence": ["a"]},
+    ], "edges": [{"source": "cont://r/a", "target": "sys://r", "type": "DEPENDS_ON"}]}
+    _v34 = _vg34(_g34)
+    check("R34 validation accepts mis-cased types and canonicalizes in place",
+          _v34.get("ok") and _g34["nodes"][0]["type"] == "System"
+          and _g34["edges"][0]["type"] == "depends_on", str(_v34)[:160])
+    import agent.core as _agent_core34
+    _prose = ('Here is the analysis of the system.\n\nThe graph is:\n'
+              '{"nodes":[{"id":"sys://x","type":"system","parent":null,"name":"X",'
+              '"evidence":["f"]}],"edges":[]}\nThat is all.')
+    _pg34 = _agent_core34.parse_graph(_prose)
+    check("R34 a graph wrapped in prose is parsed and types canonicalized",
+          _pg34["nodes"][0]["type"] == "System" and len(_pg34["nodes"]) == 1, str(_pg34)[:160])
+
+    # R35 - an aspect pass is salvaged (bad edges dropped), not discarded wholesale
+    from backend import runner as _runner35
+    _ev35: list = []
+    _g35 = {"nodes": [
+        {"id": "sys://s", "type": "System", "name": "S", "parent": None},
+        {"id": "cont://s", "type": "Container", "name": "C", "parent": "sys://s"},
+        {"id": "comp://s/x", "type": "Component", "name": "X", "parent": "cont://s"},
+        {"id": "comp://s/y", "type": "Component", "name": "Y", "parent": "cont://s"},
+    ], "edges": [
+        {"source": "comp://s/x", "target": "sys://s", "type": "reads"},      # invalid: reads needs data
+        {"source": "comp://s/x", "target": "comp://s/y", "type": "depends_on"},
+    ]}
+    _out35, _val35 = _runner35._salvage_aspect(_g35, "data", lambda lvl, txt: _ev35.append(txt))
+    _kept35 = {n["id"] for n in _out35["nodes"]}
+    _pairs35 = {(e["source"], e["target"]) for e in _out35["edges"]}
+    check("R35 aspect salvage drops bad edges but keeps nodes",
+          _val35["ok"] and _kept35 == {"sys://s", "cont://s", "comp://s/x", "comp://s/y"}
+          and ("comp://s/x", "comp://s/y") in _pairs35
+          and ("comp://s/x", "sys://s") not in _pairs35, str(_ev35)[:140])
+
+    # R36 - the aspect prompt steers the model toward aspect nodes (not the structure)
+    from backend.prompt import build_aspect_prompt as _bap36
+    _p36 = _bap36("archide", "interface", {"Interface", "Operation"}, {"exposes"}, {},
+                  "{}", relevant_sources=[("a.py", "x = 1")])
+    check("R36 the aspect prompt steers to aspect nodes",
+          "## What to look for in this aspect" in _p36 and "Look for HTTP" in _p36
+          and "You MUST add at least one" in _p36, _p36[:140])
+
     # G2 п.28 - atomic model delivery + sha256 receipt (ADR-0030)
     try:
         from backend import model_store as _ms

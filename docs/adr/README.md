@@ -50,3 +50,4 @@
 | [0043](ADR-0043-property-based-core-tests.md) | Property-based тесты ядра (инварианты normalize/hash/slice/validate) | принято (R31, G5 п.40) |
 | [0044](ADR-0044-reconstruction-benchmarks.md) | Бенчмарки реконструкции (покрытие, edge-fidelity, токены/время) | принято (R32, G5 п.41) |
 | [0045](ADR-0045-lint-rules-and-limits.md) | Линт-правила и лимиты (секреты, размер файла, длина) | принято (R33, G5 п.42) |
+| [0046](ADR-0046-reconstruction-robustness.md) | Устойчивость реконструкции (канонизация типов, толерантный JSON, salvage аспектов) | принято (R34) |

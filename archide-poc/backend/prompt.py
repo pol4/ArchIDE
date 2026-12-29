@@ -124,15 +124,19 @@ You are given the current graph and the repository sources. Add ONLY `{aspect}`
 elements: new nodes of type {types}, plus the edges that connect them ({edges}).
 
 ## Hard rules
-1. Return the COMPLETE updated graph (all existing nodes and edges unchanged) as
-   a single JSON object {{"nodes": [...], "edges": [...]}}.
+1. Return the COMPLETE updated graph (all existing nodes and edges unchanged) as a
+   single JSON object {{"nodes": [...], "edges": [...]}}.
 2. Every NEW node must have one of these types: {types}.
 3. Every NEW node's `parent` must be an id that already exists in the given graph.
    Do NOT re-parent, modify or delete existing nodes. Anchor each new node to the
-   existing node the evidence belongs to; allowed anchor kinds: {anchors}
-4. Do not duplicate ids; do not add nodes of other aspects.
-5. Every new node/edge must carry `evidence` (source file paths).
-6. Output ONLY the JSON object. No prose, no markdown fences.
+   existing node its evidence belongs to; allowed anchor kinds: {anchors}
+4. The structural nodes in <<<GRAPH>>> (System/Container/Component/Module) are CONTEXT:
+   keep them unchanged, but do NOT add them as `{aspect}` elements; they anchor your
+   new nodes.
+5. You MUST add at least one `{aspect}` node whenever the sources contain evidence for
+   it (see "What to look for"). Returning the graph unchanged is a failure.
+6. Every new node/edge must carry `evidence` (source file paths).
+7. Output ONLY the JSON object. No prose, no markdown fences.
 {extra}
 
 ## Current graph
@@ -194,6 +198,35 @@ ASPECT_EXTRA_FIELDS = {
     "interface": '- For request/response payloads add `Message`/`SchemaRef` nodes anchored to the interface.',
 }
 
+# R36: per-aspect "what to look for" hints — steer weaker models to produce the
+# *aspect's* nodes from concrete source evidence instead of re-emitting the structure.
+ASPECT_HINTS = {
+    "interface": ("Look for HTTP routes/endpoints, RPC/handler function signatures, request/response "
+                  "payloads, CLI commands, message/schema types. Create `Interface` (+ `Operation`/"
+                  "`Message`/`SchemaRef`) nodes anchored to the Component/Container that exposes them, "
+                  "and `exposes`/`consumes` edges."),
+    "data": ("Look for DB tables/ORM models, migrations, files persisted to disk, in-memory stores, "
+             "caches, queues/topics. Create `DataStore`/`DataEntity`/`Attribute` nodes and `reads`/`writes` "
+             "edges from the code that touches them."),
+    "behavior": ("Look for state fields, status enums, status machines, retry/lifecycle/backoff logic. "
+                 "Create `StateMachine`/`State`/`Transition`/`Event` nodes and `emits` edges "
+                 "(each `Transition` needs `from`/`to`)."),
+    "process": ("Look for workflows, pipelines, background jobs, scheduled tasks, queues, step sequences. "
+                "Create `Process`/`Activity`/`Task`/`Gateway`/`Participant` nodes and `flows_to` edges."),
+    "access": ("Look for authentication/authorization, roles/permissions/policies, OIDC/RBAC, secret "
+               "handling. Create `Role`/`Permission`/`Policy` nodes and `allowed`/`governs` edges."),
+    "deployment": ("Look for Dockerfile, docker-compose, Kubernetes/Helm manifests, environment variables, "
+                   "hosts, ports, volumes, runtimes. Create `Node`/`Environment`/`Runtime`/`InfraResource` "
+                   "nodes and `deployed_on` edges."),
+    "quality": ("Look for NFRs/SLOs, latency budgets, timeouts, limits, quotas and other constraints in "
+                "code/config. Create `NFR`/`SLO`/`Constraint` nodes and `constrains` edges."),
+    "aggregation": ("Look for facades, API gateways, aggregation/edge points that group several APIs. "
+                    "Create `AggregationInterface` nodes and `aggregates` edges."),
+    "crosscutting": ("Look for capabilities, key decisions (ADRs), requirements, generated artifacts, "
+                     "agents. Create `Capability`/`Decision`/`Requirement`/`Artifact`/`Agent` nodes and "
+                     "`satisfies`/`derived_from` edges."),
+}
+
 
 def build_aspect_prompt(repo_name: str, aspect: str, node_types, edge_types, anchors,
                         graph_json: str, max_repairs: int = 3, relevant_sources=None,
@@ -217,7 +250,9 @@ def build_aspect_prompt(repo_name: str, aspect: str, node_types, edge_types, anc
     if scope:
         scope_line = (f"## Scope (C4)\nWork ONLY inside the scope `{scope}`: anchor every new "
                       f"element to a node of this scope (or its ancestors) and add nothing outside it.\n\n")
-    head = f"{body}\n\n{EDGE_RULES}\n{scope_line}## Target repository\nName: {repo_name}\n"
+    head = (f"{body}\n\n## What to look for in this aspect\n"
+            f"{ASPECT_HINTS.get(aspect, '')}\n\n{EDGE_RULES}\n{scope_line}"
+            f"## Target repository\nName: {repo_name}\n")
     if retrieval:
         return (head + "## How to work\n"
                 "The sources are NOT inlined. Inspect them with the tools "

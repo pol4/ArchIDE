@@ -309,8 +309,10 @@ def _run_aspect_passes_parallel(agent, repo_path, code_files, graph, ctx_cfg, ll
     def merge(current, key, candidate):
         aspect = aspect_of[key]
         merged, report = enforce_aspect(current, candidate, aspect, ASPECTS, max_nodes=max_nodes)
-        if not validate_graph(merged)["ok"]:
-            emit("error", f"aspect pass `{aspect}` rejected (invalid graph)")
+        merged, validation = _salvage_aspect(merged, aspect, emit)
+        if not validation["ok"]:
+            emit("error", f"aspect pass `{aspect}` rejected (invalid graph): "
+                          + "; ".join(validation["errors"][:4]))
             return current, {"added_nodes": [], "added_edges": [], "skipped": [], "capped": []}
         emit("status", f"aspect `{aspect}`: +{len(report['added_nodes'])} nodes, "
                        f"+{len(report['added_edges'])} edges")
@@ -387,7 +389,7 @@ def _run_aspect_passes(agent, repo_path, code_files, graph, ctx_cfg, llm, runner
                 emit("error", f"aspect pass `{aspect}` failed: {exc}")
                 continue
             merged, report = enforce_aspect(graph, candidate, aspect, ASPECTS, max_nodes=max_nodes)
-            validation = validate_graph(merged)
+            merged, validation = _salvage_aspect(merged, aspect, emit)
             if not validation["ok"]:
                 emit("error", f"aspect pass `{aspect}` rejected (invalid graph): "
                               + "; ".join(validation["errors"][:4]))
@@ -403,6 +405,42 @@ def _run_aspect_passes(agent, repo_path, code_files, graph, ctx_cfg, llm, runner
                               f"growth cap ({max_nodes})")
         emit("status", f"aspect `{aspect}`: +{added_nodes} nodes, +{added_edges} edges")
     return graph
+
+
+def _salvage_aspect(graph: dict, aspect: str, emit) -> tuple[dict, dict]:
+    """R35: don't discard a whole aspect pass over a few bad edges.
+
+    A weaker model typically gets the aspect's **nodes** right but draws some
+    `implements`/`realizes`/anchor edges to the wrong endpoint kind. Dropping only the
+    offending edges keeps the nodes (so aspects accumulate) while keeping the graph valid.
+    Loops because removing one edge can surface the next error.
+    """
+    from .graph_schema import validate_graph
+
+    dropped = 0
+    validation = validate_graph(graph)
+    for _ in range(12):
+        if validation["ok"]:
+            break
+        bad: set[tuple[str, str]] = set()
+        errors = validation["errors"]
+        for edge in graph.get("edges") or []:
+            pair = f'{edge.get("source")}->{edge.get("target")}'
+            if any(pair in err for err in errors):
+                bad.add((str(edge.get("source")), str(edge.get("target"))))
+        if not bad:
+            break
+        before = len(graph.get("edges") or [])
+        graph["edges"] = [e for e in (graph.get("edges") or [])
+                          if (str(e.get("source")), str(e.get("target"))) not in bad]
+        removed = before - len(graph["edges"])
+        if not removed:
+            break
+        dropped += removed
+        validation = validate_graph(graph)
+    if dropped:
+        emit("error", f"aspect `{aspect}`: dropped {dropped} invalid edge(s) to keep the pass")
+    return graph, validation
 
 
 def _run_reconcile_fix(session, graph: dict, emit) -> dict:

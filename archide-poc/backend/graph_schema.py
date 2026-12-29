@@ -6,7 +6,8 @@ backbone) and **cross-aspect edge rules** (how aspects may link to each other).
 """
 from __future__ import annotations
 
-from .metamodel import ANCHORS, ASPECTS, EDGE_TYPES, NODE_TYPES, REFERENTIAL_ACTIONS
+from .metamodel import (ANCHORS, ASPECTS, EDGE_TYPES, NODE_TYPES, REFERENTIAL_ACTIONS,
+                        canonical_edge_type, canonical_node_type)
 
 _STRUCT = {"System", "Container", "Component", "Module"}
 
@@ -99,10 +100,12 @@ def validate_graph(graph) -> dict:
         if nid in ids:
             errors.append(f"duplicate node id: {nid}")
         ids.add(nid)
-        ntype = node.get("type")
-        types[nid] = ntype
-        if ntype not in NODE_TYPES:
-            errors.append(f"node {nid}: unknown type `{ntype}` (allowed: {sorted(NODE_TYPES)})")
+        ntype = canonical_node_type(node.get("type"))
+        if ntype is None:
+            errors.append(f"node {nid}: unknown type `{node.get('type')}` (allowed: {sorted(NODE_TYPES)})")
+        else:
+            node["type"] = ntype                       # R34: canonicalize in place
+        types[nid] = ntype or node.get("type")
         parents[nid] = node.get("parent")
 
     # containment: parent exists + anchor rules
@@ -134,13 +137,18 @@ def validate_graph(graph) -> dict:
         if not isinstance(edge, dict):
             errors.append("each edge must be an object")
             continue
-        src, dst, etype = edge.get("source"), edge.get("target"), edge.get("type")
+        src, dst = edge.get("source"), edge.get("target")
+        etype = canonical_edge_type(edge.get("type"))
+        if etype is None:
+            etype = edge.get("type")
+        else:
+            edge["type"] = etype                       # R34: canonicalize in place
         if src not in ids:
             errors.append(f"edge source `{src}` not found")
         if dst not in ids:
             errors.append(f"edge target `{dst}` not found")
         if etype not in EDGE_TYPES:
-            errors.append(f"edge {src}->{dst}: unknown type `{etype}` (allowed: {sorted(EDGE_TYPES)})")
+            errors.append(f"edge {src}->{dst}: unknown type `{edge.get('type')}` (allowed: {sorted(EDGE_TYPES)})")
         if src in ids and dst in ids and etype in EDGE_TYPES:
             edge_count += 1
             err = _cross_aspect_error(etype, types.get(src, ""), types.get(dst, ""))

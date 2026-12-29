@@ -74,6 +74,38 @@ def _find_graph(obj) -> dict | None:
     return None
 
 
+def _iter_json_objects(text: str):
+    """Yield top-level balanced ``{...}`` substrings (brace-aware, string-aware)."""
+    i, n = 0, len(text)
+    while i < n:
+        if text[i] != "{":
+            i += 1
+            continue
+        depth, instr, esc, start, j = 0, False, False, i, i
+        while j < n:
+            ch = text[j]
+            if instr:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    instr = False
+            elif ch == '"':
+                instr = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    yield text[start:j + 1]
+                    i = j + 1
+                    break
+            j += 1
+        else:
+            return
+
+
 def parse_graph(text: str) -> dict:
     """Extract and normalize a graph object from raw LLM text."""
     if not text or not text.strip():
@@ -89,6 +121,10 @@ def parse_graph(text: str) -> dict:
     if fenced:
         candidates.append(fenced.group(1))
     candidates.append(text.strip())
+    # R34: the graph may be wrapped in prose/analysis. Prefer the largest balanced
+    # {...} object (string-aware) before falling back to a naive first{..last} slice.
+    for obj in sorted(_iter_json_objects(text), key=len, reverse=True):
+        candidates.append(obj)
     start, end = text.find("{"), text.rfind("}")
     if start != -1 and end > start:
         candidates.append(text[start:end + 1])
@@ -108,11 +144,22 @@ def parse_graph(text: str) -> dict:
 
 
 def _normalize(graph: dict) -> dict:
-    nodes = [n for n in graph.get("nodes", []) if isinstance(n, dict) and n.get("id")]
-    edges = [
-        e for e in graph.get("edges", [])
-        if isinstance(e, dict) and e.get("source") and e.get("target") and e.get("type")
-    ]
+    nodes = []
+    for n in graph.get("nodes", []):
+        if not (isinstance(n, dict) and n.get("id")):
+            continue
+        canon = _canon_node_type(n.get("type"))
+        if canon and canon != n.get("type"):
+            n = {**n, "type": canon}          # R34: canonicalize mis-cased/synonym types
+        nodes.append(n)
+    edges = []
+    for e in graph.get("edges", []):
+        if not (isinstance(e, dict) and e.get("source") and e.get("target") and e.get("type")):
+            continue
+        canon = _canon_edge_type(e.get("type"))
+        if canon and canon != e.get("type"):
+            e = {**e, "type": canon}
+        edges.append(e)
     return {"nodes": nodes, "edges": edges}
 
 
@@ -148,6 +195,46 @@ EDGE_TYPES = {
     "owns", "anchored_to", "governs", "allowed", "emits", "flows_to", "has", "deployed_on",
     "owned_by", "decided_by", "assigned_to",
 }
+
+# R34: mirror of backend/metamodel.py type canonicalization — accept the vocabulary
+# case-insensitively and map common synonyms a weaker model emits.
+_NODE_TYPE_ALIASES = {
+    "person": "Actor", "user": "Actor", "service": "Container", "application": "Container",
+    "app": "Container", "library": "Module", "package": "Module", "directory": "Module",
+    "external_system": "ExternalSystem", "external": "ExternalSystem",
+    "api": "Interface", "endpoint": "Interface", "schema": "SchemaRef",
+    "database": "DataStore", "db": "DataStore", "store": "DataStore", "storage": "DataStore",
+    "entity": "DataEntity", "table": "DataEntity", "field": "Attribute", "column": "Attribute",
+    "state_machine": "StateMachine", "workflow": "Process", "flow": "Process", "step": "Task",
+    "lane": "Participant", "host": "Node", "server": "Node", "machine": "Node",
+    "env": "Environment", "infrastructure": "InfraResource", "req": "Requirement",
+    "adr": "Decision", "file": "Artifact", "doc": "Artifact", "document": "Artifact",
+}
+_EDGE_TYPE_ALIASES = {
+    "contain": "contains", "composition": "contains", "depends": "depends_on",
+    "dependency": "depends_on", "uses": "depends_on", "call": "calls", "invoke": "calls",
+    "publish": "publishes", "subscribe": "subscribes", "consume": "consumes",
+    "read": "reads", "write": "writes", "expose": "exposes", "implement": "implements",
+    "realize": "realizes", "aggregate": "aggregates", "satisfy": "satisfies",
+    "constrain": "constrains", "verify": "verifies", "govern": "governs",
+    "allow": "allowed", "emit": "emits", "flow_to": "flows_to", "flowsto": "flows_to",
+    "own": "owns", "anchor": "anchored_to", "anchors": "anchored_to",
+}
+_NODE_TYPE_INDEX = {t.lower(): t for t in NODE_TYPES}
+for _k, _v in _NODE_TYPE_ALIASES.items():
+    _NODE_TYPE_INDEX.setdefault(_k.lower(), _v)
+_EDGE_TYPE_INDEX = {t.lower(): t for t in EDGE_TYPES}
+for _k, _v in _EDGE_TYPE_ALIASES.items():
+    _EDGE_TYPE_INDEX.setdefault(_k.lower(), _v)
+
+
+def _canon_node_type(value):
+    return _NODE_TYPE_INDEX.get(value.strip().lower()) if isinstance(value, str) else None
+
+
+def _canon_edge_type(value):
+    return _EDGE_TYPE_INDEX.get(value.strip().lower()) if isinstance(value, str) else None
+
 
 
 def validate_graph(graph: dict) -> list[str]:
