@@ -4013,6 +4013,7 @@ def main() -> int:
         {"id": "op://x/run-2", "type": "Operation", "name": "run", "parent": "iface://x"},
         {"id": "op://y/run", "type": "Operation", "name": "run", "parent": "iface://y"},
         {"id": "op://x/stop", "type": "Operation", "name": "stop", "parent": "iface://x"},
+        {"id": "op://x/child", "type": "Operation", "name": "child", "parent": "op://x/run-2"},
     ], "edges": [
         {"source": "op://x/run", "target": "op://x/stop", "type": "depends_on"},
         {"source": "op://x/run-2", "target": "op://x/stop", "type": "depends_on"},
@@ -4020,9 +4021,11 @@ def main() -> int:
     _out39, _rep39 = _cons39.dedupe(_g39)
     _ids39 = {n["id"] for n in _out39["nodes"]}
     _pairs39 = {(e["source"], e["target"]) for e in _out39["edges"]}
-    check("R39 duplicate nodes are merged and edges re-pointed",
-          _ids39 == {"op://x/run", "op://y/run", "op://x/stop"} and _rep39["merged"] == 1
-          and _pairs39 == {("op://x/run", "op://x/stop")}, f"{_ids39} {_rep39}")
+    _par39 = {n["id"]: n.get("parent") for n in _out39["nodes"]}
+    check("R39 duplicate nodes are merged and edges+parents re-pointed",
+          _ids39 == {"op://x/run", "op://y/run", "op://x/stop", "op://x/child"} and _rep39["merged"] == 1
+          and _pairs39 == {("op://x/run", "op://x/stop")}
+          and _par39["op://x/child"] == "op://x/run", f"{_ids39} {_rep39} {_par39}")
 
     # G2 п.28 - atomic model delivery + sha256 receipt (ADR-0030)
     try:

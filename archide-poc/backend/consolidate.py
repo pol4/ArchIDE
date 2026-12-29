@@ -38,6 +38,12 @@ def dedupe(graph: dict) -> tuple[dict, dict]:
     def repoint(value):
         return remap.get(value, value)
 
+    # a merged node may have been a `parent`: re-point children too, or they dangle.
+    out_nodes = []
+    for node in nodes:
+        parent = node.get("parent")
+        out_nodes.append({**node, "parent": repoint(parent)} if parent in remap else node)
+
     edges = []
     seen: set[tuple] = set()
     dropped = 0
@@ -53,4 +59,4 @@ def dedupe(graph: dict) -> tuple[dict, dict]:
             continue
         seen.add(key)
         edges.append({**edge, "source": source, "target": target})
-    return {"nodes": nodes, "edges": edges}, {"merged": len(remap), "dropped_edges": dropped}
+    return {"nodes": out_nodes, "edges": edges}, {"merged": len(remap), "dropped_edges": dropped}

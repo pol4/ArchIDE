@@ -110,10 +110,13 @@ def _worker(run: Run, repo: str, agent_id: str, cfg: dict, options: dict | None 
                                     "so the saved model stays valid and editable")
         if (cfg.get("llm") or {}).get("mode") != "mock":      # R39: consolidate duplicates (live runs)
             from . import consolidate
-            graph, consolidation = consolidate.dedupe(graph)
-            if consolidation["merged"]:
+            candidate, consolidation = consolidate.dedupe(graph)
+            if consolidation["merged"] and validate_graph(candidate)["ok"]:
+                graph = candidate
                 run.add_event("status", f"consolidate: merged {consolidation['merged']} duplicate node(s), "
                                         f"dropped {consolidation['dropped_edges']} edge(s)")
+            elif consolidation["merged"]:
+                run.add_event("error", "consolidate: skipped — would invalidate the graph")
         run.meta = meta
         run.graph = graph
         run.validation = validate_graph(graph)
