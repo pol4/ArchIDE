@@ -138,6 +138,39 @@ def find_gaps(graph: dict) -> dict:
     }
 
 
+def reconcile_subgraph(graph: dict, gaps: dict, max_nodes: int = 80) -> dict:
+    """A bounded subgraph of the elements needing correction + their ancestors (R38).
+
+    Reconciliation used to hand the model the *whole* graph and ask it to echo it back,
+    which is heavy and fails on large graphs. Keeping only the gap elements and the
+    parent chain/edges that connect them makes the prompt small, and keeps every
+    referenced id present (so both the model's answer and validation stay coherent).
+    """
+    nodes = {n.get("id"): n for n in (graph.get("nodes") or []) if n.get("id")}
+    starts = list(dict.fromkeys((gaps.get("no_evidence") or []) + (gaps.get("no_edges") or [])))
+    keep: list[str] = []
+    seen: set[str] = set()
+    for nid in starts:
+        chain: list[str] = []
+        cur = nid
+        while cur and cur not in seen and len(keep) + len(chain) < max_nodes:
+            chain.append(cur)
+            cur = nodes.get(cur, {}).get("parent")
+        for item in chain:
+            if item not in seen:
+                seen.add(item)
+                keep.append(item)
+        if len(keep) >= max_nodes:
+            break
+    keep = keep[:max_nodes]
+    keepset = set(keep)
+    return {
+        "nodes": [nodes[nid] for nid in keep if nid in nodes],
+        "edges": [e for e in (graph.get("edges") or [])
+                  if e.get("source") in keepset and e.get("target") in keepset],
+    }
+
+
 def apply_correction(current: dict, candidate: dict) -> tuple[dict, dict]:
     """Merge a reconciliation answer safely (Ф3.9).
 

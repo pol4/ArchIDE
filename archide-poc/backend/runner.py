@@ -445,7 +445,7 @@ def _salvage_aspect(graph: dict, aspect: str, emit) -> tuple[dict, dict]:
 
 def _run_reconcile_fix(session, graph: dict, emit) -> dict:
     """Ф3.9: ask the agent to fill missing evidence/relationships, merge safely."""
-    from .aspect_pass import apply_correction, find_gaps
+    from .aspect_pass import apply_correction, find_gaps, reconcile_subgraph
     from .graph_schema import validate_graph
     from .prompt import build_reconcile_prompt
 
@@ -457,8 +457,11 @@ def _run_reconcile_fix(session, graph: dict, emit) -> dict:
         return graph
     emit("status", f"reconciliation fix: {len(gaps['no_evidence'])} element(s) without evidence, "
                    f"{len(gaps['no_edges'])} without relationships — asking the agent")
+    sub = reconcile_subgraph(graph, gaps)          # R38: bounded subgraph, not the whole graph
+    emit("status", f"reconciliation fix: bounded subgraph with {len(sub['nodes'])} node(s) "
+                   f"(of {len(graph.get('nodes') or [])})")
     try:
-        candidate = session.ask(build_reconcile_prompt(graph, gaps), {})
+        candidate = session.ask(build_reconcile_prompt(sub, gaps), {})
     except Exception as exc:  # noqa: BLE001 - a failed fix must not kill the run
         emit("error", f"reconciliation fix failed: {exc}")
         return graph

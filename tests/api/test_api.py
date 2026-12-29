@@ -3990,6 +3990,22 @@ def main() -> int:
           "## What to look for in this aspect" in _p36 and "Look for HTTP" in _p36
           and "You MUST add at least one" in _p36, _p36[:140])
 
+    # R38 - reconciliation is bounded to the gap elements + their ancestors, not the whole graph
+    from backend.aspect_pass import reconcile_subgraph as _rsub38
+    _nodes38 = [
+        {"id": "system://r", "type": "System", "parent": None},
+        {"id": "cont://r", "type": "Container", "parent": "system://r"},
+        {"id": "comp://r/a", "type": "Component", "parent": "cont://r"},
+        {"id": "comp://r/gap", "type": "Component", "parent": "comp://r/a"},
+    ] + [{"id": f"comp://r/filler{i}", "type": "Component", "parent": "cont://r"} for i in range(50)]
+    _g38 = {"nodes": _nodes38,
+            "edges": [{"source": "cont://r", "target": "comp://r/a", "type": "depends_on"}]}
+    _sub38 = _rsub38(_g38, {"no_evidence": ["comp://r/gap"], "no_edges": []}, max_nodes=10)
+    _ids38 = [n["id"] for n in _sub38["nodes"]]
+    check("R38 reconciliation bounds the graph to the gap + its ancestors",
+          "comp://r/gap" in _ids38 and "system://r" in _ids38 and "cont://r" in _ids38
+          and len(_ids38) <= 10 and not any("filler" in i for i in _ids38), str(_ids38))
+
     # G2 п.28 - atomic model delivery + sha256 receipt (ADR-0030)
     try:
         from backend import model_store as _ms
